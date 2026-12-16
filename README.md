@@ -90,12 +90,24 @@ Existing cluster-health and diagnostic initiatives remain separate from the curr
 
 Additional foundation, diagnostic, automation and evaluation references are documented in IDEA.md. No implementation dependencies have been finalized.
 
+## Repository structure
+
+```text
+planning/        Investigation findings and design work (Week 1; see planning/README.md)
+implementation/  Foundation, harness and application implementation (Weeks 2–3)
+testing/         Component, integration and system testing, verification evidence (Weeks 2–4)
+```
+
+Detailed layouts for `implementation/` and `testing/` are decided at the end of Week 1 (PLAN.md W1.12), based on the reference investigation and the agreed architecture.
+
 ## Documentation
 
 | Document | Purpose |
 | --- | --- |
 | [IDEA.md](IDEA.md) | **Source of truth for HAAI V2.** Detailed product concept, motivation, architecture, cluster independence, foundation components, initial PoC, design principles, evaluation criteria, engineering references and open decisions. |
+| [PLAN.md](PLAN.md) | **Implementation plan.** Weekly roadmap, investigation tasks, architecture decisions and milestones. |
 | [README.md](README.md) | Concise repository introduction and product overview. |
+| [planning/investigation/](planning/investigation/) | Reference investigation findings (e.g. [AMD-RAG.md](planning/investigation/AMD-RAG.md) — the AMD HPC Assistant RAG knowledge base). |
 
 Future implementation planning should follow the agreed direction in [IDEA.md](IDEA.md) while resolving the open engineering decisions.
 

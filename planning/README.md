@@ -1,0 +1,18 @@
+# Planning
+
+Investigation and design work performed before and during implementation (PLAN.md, Week 1).
+
+## Contents
+
+| Item | Purpose |
+| --- | --- |
+| [`investigation/`](investigation/) | Reference investigation findings: how existing systems (AMD HPC Assistant, AskALCF) implement RAG, skills, tools and deployment. One document per investigation topic. |
+| *(future)* | Architecture and design decisions, task specifications and other planning artifacts, established per PLAN.md Stage 2–3. Kept lightweight per the planning rules in PLAN.md. |
+
+### Investigation documents
+
+| Document | Topic | Task |
+| --- | --- | --- |
+| [`investigation/AMD-RAG.md`](investigation/AMD-RAG.md) | AMD HPC Assistant RAG knowledge base: architecture, ingestion, retrieval, integration, hosting and deployment | W1.2 |
+
+Authoritative documents remain [IDEA.md](../IDEA.md) (product concept) and [PLAN.md](../PLAN.md) (implementation plan).
