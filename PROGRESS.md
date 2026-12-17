@@ -4,7 +4,7 @@
 **Current workstream:** Layer 1 — RAG PoC 1  
 **Overall status:** Implementation preparation; no implementation task assigned yet.
 
-Approved architecture: [RAG-DESIGN.md](planning/design/RAG-DESIGN.md). Roadmap: [PLAN.md](PLAN.md). Agent workflow: [AGENT.md](AGENT.md). Task template: [TASK/TASK.md](TASK/TASK.md).
+Approved architecture: [RAG-DESIGN.md](planning/design/RAG-DESIGN.md). Roadmap: [PLAN.md](PLAN.md). Agent workflow: [AGENTS.md](AGENTS.md). Task template: [TASK/TASK.md](TASK/TASK.md).
 
 ## 1. Task tracker
 
