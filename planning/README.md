@@ -15,5 +15,6 @@ Investigation and design work performed before and during implementation (PLAN.m
 | --- | --- | --- |
 | [`investigation/AMD-RAG.md`](investigation/AMD-RAG.md) | AMD HPC Assistant RAG knowledge base: architecture, ingestion, retrieval, integration, hosting and deployment | W1.2 |
 | [`investigation/AMD-RAG-DEPLOYMENT.md`](investigation/AMD-RAG-DEPLOYMENT.md) | AMD HPC Assistant RAG deployment deep-dive: remote MCP vs. local ChromaDB walkthroughs, access modes, maintenance and admin control | W1.2 |
+| [`investigation/AMD-RAG-DEPLOYMENT-REMOTE.md`](investigation/AMD-RAG-DEPLOYMENT-REMOTE.md) | Remote RAG deployment and usage path: live-probed LUMI AI Factory MCP service, usage levels, instruction-file policy, HAAI relevance | W1.2 |
 
 Authoritative documents remain [IDEA.md](../IDEA.md) (product concept) and [PLAN.md](../PLAN.md) (implementation plan).
