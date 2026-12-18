@@ -448,7 +448,7 @@ The software should support either topology without code modification. There is 
 
 ### 9.1 Configuration ownership and example
 
-The reusable software provides defaults. The cluster administrator supplies optional bundle-level overrides. Deployment-specific settings such as endpoint/port and storage path may be separated from ingestion and retrieval configuration. Exact schema and file layout remain to be finalized during implementation.
+The reusable software provides defaults. **Each RAG instance uses one optional, administrator-owned configuration file (e.g. `config.yaml`) as the unified configuration for documents, storage, ingestion/embedding and retrieval.** Components read their relevant sections from this same file; unspecified settings inherit infrastructure defaults. A document-only bundle works without a configuration file. Do not require separate ingestion, database or retrieval configuration files. Add service/endpoint settings in a dedicated section of the same file when implementing RAG-05, as needed. Exact schema and file layout remain to be finalized during implementation.
 
 Illustrative composite configuration from the design discussion:
 
@@ -458,6 +458,10 @@ name: gaas
 documents:
   directory: ./docs
   formats: [txt, md, rst, pdf, docx]
+
+storage:
+  directory: ./chroma_data
+  backend: chromadb
 
 ingestion:
   chunking:
@@ -573,7 +577,7 @@ These items must be resolved without violating the approved architecture. Escala
 | Review ID | Question | Final decision |
 | --- | --- | --- |
 | D1.1 / Q1 | Knowledge separation | Independent cluster-specific RAG instances using reusable infrastructure |
-| D1.2 / Q2 | Bundle structure | Documents plus optional config; infrastructure defaults |
+| D1.2 / Q2 | Bundle structure | Documents plus one optional unified per-instance configuration file; infrastructure defaults (clarified 18 December 2026) |
 | D1.3 / Q3 | General knowledge | Self-contained corpus per cluster, duplication accepted |
 | D2.1 / Q4 | Core technology | Reuse AMD's LangChain + ChromaDB stack, adapt for remote deployment |
 | D2.2 / Q5 | Database updates | Incremental indexing plus full rebuild |
