@@ -143,6 +143,62 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
+def _validate_state_paths(
+    bundle: Path, documents_directory: Path, storage_directory: Path, manifest_path: Path
+) -> None:
+    """Reject storage/document layouts that could let maintenance operations
+    touch anything other than this instance's own generated state.
+
+    Both directories must resolve (symlinks followed) inside the bundle. The
+    storage directory must not be the bundle root and must not overlap the
+    document directory in either direction, so that build/rebuild cleanup and
+    the swap sequence can never remove or replace documents, the bundle
+    itself, or another instance's database. Validation happens at
+    configuration load time, before any maintenance operation runs.
+    """
+
+    resolved_bundle = bundle.resolve()
+    resolved_docs = documents_directory.resolve()
+    resolved_storage = storage_directory.resolve()
+    resolved_manifest = manifest_path.resolve()
+
+    if not resolved_docs.is_relative_to(resolved_bundle):
+        raise ConfigError(
+            f"documents.directory resolves to {resolved_docs}, which is outside "
+            f"the bundle {resolved_bundle}; a bundle must be self-contained"
+        )
+    if not resolved_storage.is_relative_to(resolved_bundle):
+        raise ConfigError(
+            f"storage.directory resolves to {resolved_storage}, which is outside "
+            f"the bundle {resolved_bundle}; generated state must live inside "
+            f"its own bundle"
+        )
+    if resolved_storage == resolved_bundle:
+        raise ConfigError(
+            "storage.directory cannot be the bundle root; it would make "
+            "maintenance cleanup delete the documents and configuration"
+        )
+    if resolved_storage == resolved_manifest:
+        raise ConfigError(
+            f"storage.directory collides with the manifest path {resolved_manifest}"
+        )
+    if resolved_storage == resolved_docs:
+        raise ConfigError(
+            f"storage.directory ({resolved_storage}) cannot be the documents "
+            f"directory ({resolved_docs})"
+        )
+    if resolved_docs.is_relative_to(resolved_storage):
+        raise ConfigError(
+            f"storage.directory ({resolved_storage}) cannot contain the "
+            f"documents directory ({resolved_docs})"
+        )
+    if resolved_storage.is_relative_to(resolved_docs):
+        raise ConfigError(
+            f"storage.directory ({resolved_storage}) cannot be inside the "
+            f"documents directory ({resolved_docs})"
+        )
+
+
 def load_config(bundle_dir: str | Path) -> Config:
     """Load, validate and fully resolve the configuration of one bundle.
 
@@ -164,7 +220,6 @@ def load_config(bundle_dir: str | Path) -> Config:
     if config_path.exists():
         data = _load_yaml(config_path)
     _reject_unknown(data, _TOP_LEVEL_KEYS, "top-level")
-
     name = data.get("name")
     if name is not None and (not isinstance(name, str) or not name.strip()):
         raise ConfigError(f"'name' must be a non-empty string, got {name!r}")
@@ -260,6 +315,10 @@ def load_config(bundle_dir: str | Path) -> Config:
                 f"'retrieval.distance_threshold' must be > 0 or null, got {threshold}"
             )
         threshold = float(threshold)
+
+    _validate_state_paths(
+        bundle, documents_directory, storage_directory, bundle / MANIFEST_FILENAME
+    )
 
     return Config(
         bundle_dir=bundle,

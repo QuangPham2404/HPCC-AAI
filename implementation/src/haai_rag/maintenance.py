@@ -18,7 +18,6 @@ which is the coordination boundary RAG-05's server will enforce.
 from __future__ import annotations
 
 import os
-import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,7 +25,14 @@ from typing import Any
 
 from .config import Config, load_config
 from .errors import IngestError, StateError
-from .ingest import DiscoverResult, discover_documents, load_document_chunks, prepare_documents, write_state
+from .ingest import (
+    DiscoverResult,
+    discover_documents,
+    load_document_chunks,
+    prepare_documents,
+    remove_generated_path,
+    write_state,
+)
 from .locks import maintenance_lock, read_lock
 from .manifest import (
     MANIFEST_VERSION,
@@ -41,6 +47,7 @@ from .store import VectorStore, get_embedding_function
 
 _STAGING_SUFFIX = ".rebuild-tmp"
 _OLD_SUFFIX = ".rebuild-old"
+_FAILED_SUFFIX = ".rebuild-failed"
 
 
 @dataclass
@@ -91,6 +98,7 @@ class RebuildReport:
     previous_documents: int
     previous_chunks: int
     duration_seconds: float
+    recovery_notes: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -102,6 +110,7 @@ class RebuildReport:
             "previous_documents": self.previous_documents,
             "previous_chunks": self.previous_chunks,
             "duration_seconds": round(self.duration_seconds, 3),
+            "recovery_notes": list(self.recovery_notes),
         }
 
 
@@ -297,6 +306,11 @@ def sync(bundle_dir: str | Path) -> SyncReport:
             for relpath in added + modified:
                 path = config.documents_directory / relpath
                 doc_chunks = load_document_chunks(path, config)
+                # Record the intended chunk IDs BEFORE inserting: a batched
+                # insert can fail after early batches were already written,
+                # and the rollback must cover every partially inserted ID
+                # (deleting never-inserted IDs is a backend no-op).
+                inserted[relpath] = doc_chunks.chunk_ids
                 store.add_chunks(
                     doc_chunks.chunk_ids,
                     doc_chunks.texts,
@@ -304,8 +318,37 @@ def sync(bundle_dir: str | Path) -> SyncReport:
                     config.batch_size,
                     embedding_function=embedding_function,
                 )
-                inserted[relpath] = doc_chunks.chunk_ids
                 current_hashes[relpath] = doc_chunks.content_hash
+
+            indexed_at = utc_now()
+            new_documents: dict[str, Any] = {}
+            for relpath in unchanged:
+                new_documents[relpath] = manifest_documents[relpath]
+            for relpath in added + modified:
+                new_documents[relpath] = document_entry(
+                    current_hashes[relpath], inserted[relpath], indexed_at
+                )
+
+            report.chunks_added = sum(len(ids) for ids in inserted.values())
+            report.chunks_removed = sum(
+                len(manifest_documents[relpath]["chunk_ids"])
+                for relpath in replaced_docs
+            )
+            report.chunks_after = (
+                report.chunks_before - report.chunks_removed + report.chunks_added
+            )
+
+            updated_manifest = dict(manifest)
+            updated_manifest["updated_at"] = indexed_at
+            updated_manifest["indexing"] = indexing_signature(config)
+            updated_manifest["documents"] = new_documents
+            updated_manifest["manifest_version"] = MANIFEST_VERSION
+            # Inside the protected block on purpose: if the manifest write
+            # fails after the database mutations succeeded, the rollback
+            # below restores the previous valid database, keeping the
+            # manifest and index consistent (write_manifest_atomic only
+            # raises while the old manifest is still in place).
+            write_manifest_atomic(config.manifest_path, updated_manifest)
         except Exception as exc:
             rollback_errors = _rollback(store, config, inserted, undo)
             if rollback_errors:
@@ -318,28 +361,6 @@ def sync(bundle_dir: str | Path) -> SyncReport:
                 f"sync failed and the previous valid state was restored "
                 f"intact ({type(exc).__name__}: {exc})"
             ) from exc
-
-        indexed_at = utc_now()
-        new_documents: dict[str, Any] = {}
-        for relpath in unchanged:
-            new_documents[relpath] = manifest_documents[relpath]
-        for relpath in added + modified:
-            new_documents[relpath] = document_entry(
-                current_hashes[relpath], inserted[relpath], indexed_at
-            )
-
-        report.chunks_added = sum(len(ids) for ids in inserted.values())
-        report.chunks_removed = sum(
-            len(manifest_documents[relpath]["chunk_ids"]) for relpath in replaced_docs
-        )
-        report.chunks_after = report.chunks_before - report.chunks_removed + report.chunks_added
-
-        updated_manifest = dict(manifest)
-        updated_manifest["updated_at"] = indexed_at
-        updated_manifest["indexing"] = indexing_signature(config)
-        updated_manifest["documents"] = new_documents
-        updated_manifest["manifest_version"] = MANIFEST_VERSION
-        write_manifest_atomic(config.manifest_path, updated_manifest)
 
     report.duration_seconds = time.monotonic() - started
     return report
@@ -384,13 +405,112 @@ def _rollback(
     return errors
 
 
+def _clear_client_cache() -> None:
+    """Drop chromadb's per-process client cache.
+
+    chromadb caches client systems keyed by path; after rebuild's directory
+    swaps, a fresh open must see the storage currently at that path.
+    Long-running consumers (RAG-05 server) still follow the design's
+    stop -> maintain -> restart lifecycle."""
+
+    from chromadb.api.shared_system_client import SharedSystemClient
+
+    SharedSystemClient.clear_system_cache()
+
+
+def _verify_swapped_state(
+    config: Config, storage: Path, staging_manifest: Path, expected_chunks: int
+) -> None:
+    """Verify the swapped-in database before committing the new manifest.
+
+    Opens the new storage (fresh, cache-cleared) and checks that the chunk
+    count matches what was written and that the staged manifest is readable
+    and consistent with it, so the commit step only ever replaces the last
+    valid manifest with a verified state."""
+
+    _clear_client_cache()
+    store = VectorStore(storage)
+    actual = store.count()
+    if actual != expected_chunks:
+        raise IngestError(
+            f"verification of the rebuilt database failed: expected "
+            f"{expected_chunks} chunks, found {actual}"
+        )
+    staged = load_manifest(staging_manifest)
+    staged_chunks = sum(
+        entry["num_chunks"] for entry in staged["documents"].values()
+    )
+    if staged_chunks != expected_chunks:
+        raise IngestError(
+            f"verification of the rebuilt manifest failed: manifest records "
+            f"{staged_chunks} chunks, expected {expected_chunks}"
+        )
+
+
+def _consolidate_interrupted_rebuild(
+    config: Config,
+    storage: Path,
+    old: Path,
+    failed: Path,
+    staging_manifest: Path,
+) -> list[str]:
+    """Reconcile leftovers from a previous rebuild that was interrupted.
+
+    The swap sequence is: storage -> old, staging -> storage, verify, commit
+    (os.replace of the staged manifest). The staged-manifest file's presence
+    is the commit marker: the commit consumes it atomically, so if it still
+    exists the previous rebuild never committed and any database sitting at
+    the storage path is an unverified new build — the previous database in
+    ``old`` is the last valid state and wins. If it is absent, a leftover
+    ``old`` can only be a stale backup from a rebuild whose commit succeeded
+    but whose cleanup was interrupted; the live state wins and the stale
+    backup is discarded. Returns human-readable notes about what was done.
+    """
+
+    notes: list[str] = []
+    if staging_manifest.exists():
+        if old.exists() and storage.exists():
+            remove_generated_path(failed, config)
+            os.rename(storage, failed)
+            os.rename(old, storage)
+            _clear_client_cache()
+            notes.append(
+                "restored the previous database from the backup left by an "
+                "interrupted rebuild (the unverified partial build was set aside)"
+            )
+        elif old.exists():
+            os.rename(old, storage)
+            _clear_client_cache()
+            notes.append(
+                "restored the previous database from the backup left by an "
+                "interrupted rebuild"
+            )
+    else:
+        if old.exists() and not storage.exists():
+            os.rename(old, storage)
+            _clear_client_cache()
+            notes.append(
+                "restored the previous database from the backup left by an "
+                "interrupted rebuild"
+            )
+        elif old.exists() and storage.exists():
+            remove_generated_path(old, config)
+            notes.append(
+                "discarded a stale database backup left by a completed rebuild"
+            )
+    return notes
+
+
 def rebuild(bundle_dir: str | Path) -> RebuildReport:
     """Regenerate the whole index from the current documents.
 
-    Builds into a staging storage directory and swaps it with the live one
-    only after everything (including the manifest) was written successfully;
-    a failed rebuild leaves the existing valid state untouched. Also the
-    recovery path for corrupted or embedding-incompatible state.
+    Builds into a staging storage directory, swaps it in, verifies it and
+    only then commits the new manifest (atomic replace). The previous
+    database is kept aside as ``<storage>.rebuild-old`` until the commit
+    succeeded, so any failure — during staging, the swap, verification or
+    the final manifest replacement — restores or preserves the last valid
+    database and manifest. Also the recovery path for corrupted or
+    embedding-incompatible state.
     """
 
     started = time.monotonic()
@@ -400,13 +520,19 @@ def rebuild(bundle_dir: str | Path) -> RebuildReport:
         storage = config.storage_directory
         staging = storage.with_name(storage.name + _STAGING_SUFFIX)
         old = storage.with_name(storage.name + _OLD_SUFFIX)
+        failed = storage.with_name(storage.name + _FAILED_SUFFIX)
         staging_manifest = config.manifest_path.with_name(
             config.manifest_path.name + _STAGING_SUFFIX
         )
-        shutil.rmtree(staging, ignore_errors=True)
-        shutil.rmtree(old, ignore_errors=True)
-        if staging_manifest.exists():
-            staging_manifest.unlink()
+
+        # Never pre-clean `old`: it may hold the last valid database of an
+        # interrupted rebuild. Unverified leftovers are reconciled first.
+        remove_generated_path(failed, config)
+        recovery_notes = _consolidate_interrupted_rebuild(
+            config, storage, old, failed, staging_manifest
+        )
+        remove_generated_path(staging, config)
+        remove_generated_path(staging_manifest, config)
 
         previous_documents = 0
         previous_chunks = 0
@@ -421,49 +547,78 @@ def rebuild(bundle_dir: str | Path) -> RebuildReport:
                 previous_documents = -1
                 previous_chunks = -1
 
-        discovery, loaded = prepare_documents(config)
-        write_state(config, loaded, staging, staging_manifest)
+        try:
+            discovery, loaded = prepare_documents(config)
+            write_state(config, loaded, staging, staging_manifest)
+        except Exception:
+            remove_generated_path(staging, config, ignore_errors=True)
+            remove_generated_path(staging_manifest, config, ignore_errors=True)
+            remove_generated_path(failed, config, ignore_errors=True)
+            raise
+        expected_chunks = sum(len(doc.chunk_ids) for doc in loaded)
 
+        old_moved_aside = False
+        new_storage_placed = False
         try:
             if storage.exists():
                 os.rename(storage, old)
+                old_moved_aside = True
             os.rename(staging, storage)
+            new_storage_placed = True
+            _verify_swapped_state(config, storage, staging_manifest, expected_chunks)
+            # Commit point: from here on the new state is verified.
             os.replace(staging_manifest, config.manifest_path)
-        except OSError as exc:
-            if not storage.exists() and old.exists():
+        except Exception as exc:
+            recovery_errors: list[str] = []
+            if new_storage_placed:
+                try:
+                    os.rename(storage, failed)
+                except OSError as move_exc:
+                    recovery_errors.append(
+                        f"could not set the unverified new database aside: {move_exc}"
+                    )
+            if old_moved_aside and not recovery_errors:
                 try:
                     os.rename(old, storage)
                 except OSError as restore_exc:
-                    raise IngestError(
-                        f"rebuild swap failed ({exc}) and restoring the previous "
-                        f"storage failed ({restore_exc}); manual recovery "
-                        f"needed — run 'haai-rag rebuild' again"
-                    ) from exc
+                    recovery_errors.append(
+                        f"could not restore the previous database: {restore_exc}"
+                    )
+            if recovery_errors:
+                raise IngestError(
+                    f"rebuild failed ({exc}) and recovery was incomplete "
+                    f"({recovery_errors}); the last valid database backup is "
+                    f"preserved at {old} and the manifest was left untouched — "
+                    f"inspect the bundle, restore {old} to {storage} if "
+                    f"necessary, then run 'haai-rag rebuild' again"
+                ) from exc
+            _clear_client_cache()
+            remove_generated_path(failed, config)
+            remove_generated_path(staging, config)
+            remove_generated_path(staging_manifest, config)
             raise IngestError(
-                f"rebuild swap failed; previous state preserved ({exc})"
+                f"rebuild failed and the previous valid database and manifest "
+                f"were restored intact ({type(exc).__name__}: {exc})"
             ) from exc
-        finally:
-            shutil.rmtree(old, ignore_errors=True)
-            shutil.rmtree(staging, ignore_errors=True)
 
-        # chromadb caches client systems per process keyed by path; after the
-        # directory swap, a fresh open must see the new storage, so drop the
-        # cache. Long-running consumers (RAG-05 server) are still expected to
-        # follow the stop -> maintain -> restart lifecycle.
-        from chromadb.api.shared_system_client import SharedSystemClient
+        # Committed: only now is the backup stale.
+        remove_generated_path(old, config, ignore_errors=True)
+        remove_generated_path(failed, config, ignore_errors=True)
+        remove_generated_path(staging, config, ignore_errors=True)
+        _clear_client_cache()
 
-        SharedSystemClient.clear_system_cache()
-
-    return RebuildReport(
+    report = RebuildReport(
         bundle_dir=str(config.bundle_dir),
         storage_directory=str(config.storage_directory),
         manifest_path=str(config.manifest_path),
         documents_indexed=len(loaded),
-        chunks_created=sum(len(doc.chunk_ids) for doc in loaded),
+        chunks_created=expected_chunks,
         previous_documents=previous_documents,
         previous_chunks=previous_chunks,
         duration_seconds=time.monotonic() - started,
     )
+    report.recovery_notes = recovery_notes
+    return report
 
 
 def status(bundle_dir: str | Path) -> StatusReport:

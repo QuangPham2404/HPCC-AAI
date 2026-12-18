@@ -167,6 +167,46 @@ def load_document_chunks(path: Path, config: Config) -> DocumentChunks:
     )
 
 
+def remove_generated_path(
+    path: str | Path, config: Config, *, ignore_errors: bool = False
+) -> None:
+    """Remove a generated-state path (file or directory) after verifying it
+    is this instance's own generated state.
+
+    Defense in depth behind configuration validation: refuses to remove
+    anything that is not strictly inside the bundle or that overlaps the
+    documents directory, so a misconfigured or tampered path can never turn
+    cleanup into deletion of source documents or unrelated data.
+    """
+
+    target = Path(path)
+    if not target.exists() and not target.is_symlink():
+        return
+    resolved = target.resolve()
+    bundle = config.bundle_dir.resolve()
+    documents = config.documents_directory.resolve()
+    if (
+        resolved == bundle
+        or not resolved.is_relative_to(bundle)
+        or resolved == documents
+        or resolved.is_relative_to(documents)
+        or documents.is_relative_to(resolved)
+    ):
+        raise IngestError(
+            f"refusing to remove {target}: it is not verified instance-owned "
+            f"generated state (must be inside the bundle and must not overlap "
+            f"the documents directory {documents})"
+        )
+    try:
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+    except OSError:
+        if not ignore_errors:
+            raise
+
+
 def prepare_documents(config: Config) -> tuple[DiscoverResult, list[DocumentChunks]]:
     """Discover and fully load/parse/chunk every supported document.
 
@@ -233,9 +273,8 @@ def write_state(
         manifest = new_manifest(config, documents, created_at=indexed_at)
         write_manifest_atomic(manifest_path, manifest)
     except Exception as exc:
-        shutil.rmtree(storage_directory, ignore_errors=True)
-        if manifest_path.exists():
-            manifest_path.unlink()
+        remove_generated_path(storage_directory, config, ignore_errors=True)
+        remove_generated_path(manifest_path, config, ignore_errors=True)
         if isinstance(exc, IngestError):
             raise
         raise IngestError(f"write failed and partial state was removed: {exc}") from exc

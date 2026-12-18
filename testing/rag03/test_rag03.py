@@ -555,5 +555,262 @@ class CliAndManualTriggerTests(unittest.TestCase):
         self.assertGreater(payload["count"], 9)
 
 
+class SyncFailureInjectionTests(unittest.TestCase):
+    """Follow-up: deterministic failure injection at the two unprotected
+    sync failure points (mid-batch insertion; final manifest write)."""
+
+    def setUp(self):
+        self.bundle = copy_alpha()
+        (self.bundle / "config.yaml").write_text(
+            "ingestion:\n  chunking:\n    size: 200\n    overlap: 20\n"
+        )
+        build(self.bundle)
+        self.store = open_store(self.bundle)
+        self.before = snapshot(self.store)
+        self.manifest_before = (self.bundle / "manifest.json").read_bytes()
+        docs = self.bundle / "docs"
+        target = docs / "getting_started.txt"
+        target.write_text(
+            target.read_text()
+            + "\nAppendix A: maintenance windows are announced weekly.\n"
+            "Appendix B: the batch partition limit is now 72 hours.\n"
+            "Appendix C: node health is published on the status page.\n"
+        )
+        (docs / "zz_new.md").write_text("A brand new document about compilers.\n")
+
+    def assert_previous_state_intact(self):
+        after = snapshot(open_store(self.bundle))
+        self.assertEqual(after, self.before)
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), self.manifest_before
+        )
+
+    def test_midbatch_insertion_failure_rolls_back_fully(self):
+        from haai_rag.store import VectorStore as Store
+
+        original = Store.add_chunks
+        calls = {"n": 0}
+
+        def partial_add(self, ids, documents, metadatas, batch_size, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                original(
+                    self, ids[:1], documents[:1], metadatas[:1], batch_size, **kwargs
+                )
+                raise RuntimeError("injected mid-batch insertion failure")
+            return original(self, ids, documents, metadatas, batch_size, **kwargs)
+
+        with mock.patch.object(Store, "add_chunks", partial_add):
+            with self.assertRaises(IngestError) as ctx:
+                sync(self.bundle)
+        self.assertIn("restored", str(ctx.exception))
+        # first call performed the real partial insert before raising; at
+        # least one further call is the rollback restoring the old chunks
+        self.assertGreaterEqual(calls["n"], 2)
+        self.assert_previous_state_intact()
+
+        report = sync(self.bundle)
+        self.assertEqual(report.added, ["zz_new.md"])
+        self.assertEqual(report.modified, ["getting_started.txt"])
+        self.assertGreater(report.chunks_added, 2)
+
+    def test_manifest_write_failure_after_db_writes_rolls_back(self):
+        with mock.patch(
+            "haai_rag.maintenance.write_manifest_atomic",
+            side_effect=RuntimeError("injected manifest write failure"),
+        ):
+            with self.assertRaises(IngestError) as ctx:
+                sync(self.bundle)
+        self.assertIn("restored", str(ctx.exception))
+        self.assert_previous_state_intact()
+
+        report = sync(self.bundle)
+        self.assertEqual(report.added, ["zz_new.md"])
+        self.assertEqual(report.modified, ["getting_started.txt"])
+
+
+class RebuildFailureInjectionTests(unittest.TestCase):
+    """Follow-up: deterministic failure injection at the rebuild replacement
+    boundaries, and interrupted-rebuild consolidation."""
+
+    def setUp(self):
+        self.bundle = copy_alpha()
+        build(self.bundle)
+        self.store = open_store(self.bundle)
+        self.before = snapshot(self.store)
+        self.manifest_before = (self.bundle / "manifest.json").read_bytes()
+
+    def derived_paths(self):
+        config = load_config(self.bundle)
+        storage = config.storage_directory
+        return {
+            "storage": storage,
+            "staging": storage.with_name(storage.name + ".rebuild-tmp"),
+            "old": storage.with_name(storage.name + ".rebuild-old"),
+            "failed": storage.with_name(storage.name + ".rebuild-failed"),
+            "staging_manifest": config.manifest_path.with_name(
+                config.manifest_path.name + ".rebuild-tmp"
+            ),
+        }
+
+    def assert_no_derived_leftovers(self):
+        paths = self.derived_paths()
+        for name in ("staging", "old", "failed", "staging_manifest"):
+            self.assertFalse(paths[name].exists(), f"leftover {name} after rebuild")
+
+    def assert_previous_state_intact(self):
+        self.assertEqual(snapshot(open_store(self.bundle)), self.before)
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), self.manifest_before
+        )
+
+    def _patch_os(self, func_name: str, src_suffix: str, dst_suffix: str):
+        real = getattr(os, func_name)
+
+        def selective(src, dst):
+            if str(src).endswith(src_suffix) and str(dst).endswith(dst_suffix):
+                raise OSError(f"injected {func_name} failure: {src} -> {dst}")
+            return real(src, dst)
+
+        return mock.patch(f"os.{func_name}", selective)
+
+    def test_manifest_commit_failure_restores_previous_database(self):
+        paths = self.derived_paths()
+        with self._patch_os(
+            "replace", paths["staging_manifest"].name, "manifest.json"
+        ):
+            with self.assertRaises(IngestError) as ctx:
+                rebuild(self.bundle)
+        self.assertIn("restored", str(ctx.exception))
+        self.assert_previous_state_intact()
+        self.assert_no_derived_leftovers()
+
+        report = rebuild(self.bundle)
+        self.assertEqual(report.chunks_created, len(self.before["ids"]))
+        self.assertFalse(report.recovery_notes)
+
+    def test_swap_rename_failure_restores_previous_database(self):
+        paths = self.derived_paths()
+        with self._patch_os(
+            "rename", paths["staging"].name, paths["storage"].name
+        ):
+            with self.assertRaises(IngestError) as ctx:
+                rebuild(self.bundle)
+        self.assertIn("restored", str(ctx.exception))
+        self.assert_previous_state_intact()
+        self.assert_no_derived_leftovers()
+
+        rebuild(self.bundle)
+
+    def test_verification_failure_restores_previous_database(self):
+        with mock.patch(
+            "haai_rag.maintenance._verify_swapped_state",
+            side_effect=IngestError("injected verification failure"),
+        ):
+            with self.assertRaises(IngestError) as ctx:
+                rebuild(self.bundle)
+        self.assertIn("restored", str(ctx.exception))
+        self.assert_previous_state_intact()
+        self.assert_no_derived_leftovers()
+
+        rebuild(self.bundle)
+
+    def test_interrupted_before_commit_restores_previous_database(self):
+        paths = self.derived_paths()
+        os.rename(paths["storage"], paths["old"])
+        paths["storage"].mkdir()
+        (paths["storage"] / "marker.txt").write_text(
+            "unverified partial rebuild\n"
+        )
+        paths["staging_manifest"].write_text("{}\n")
+
+        report = rebuild(self.bundle)
+        self.assertTrue(
+            any("interrupted rebuild" in note for note in report.recovery_notes),
+            report.recovery_notes,
+        )
+        self.assertFalse((paths["storage"] / "marker.txt").exists())
+        manifest = load_manifest(self.bundle / "manifest.json")
+        after = snapshot(open_store(self.bundle))
+        manifest_ids = sorted(
+            cid for entry in manifest["documents"].values() for cid in entry["chunk_ids"]
+        )
+        self.assertEqual(manifest_ids, after["ids"])
+        self.assert_no_derived_leftovers()
+
+    def test_interrupted_after_commit_discards_stale_backup(self):
+        paths = self.derived_paths()
+        rebuild(self.bundle)
+        self.assertFalse(paths["old"].exists())
+        shutil.copytree(paths["storage"], paths["old"])
+
+        report = rebuild(self.bundle)
+        self.assertTrue(
+            any("stale" in note for note in report.recovery_notes),
+            report.recovery_notes,
+        )
+        self.assertFalse(paths["old"].exists())
+        manifest = load_manifest(self.bundle / "manifest.json")
+        after = snapshot(open_store(self.bundle))
+        manifest_ids = sorted(
+            cid for entry in manifest["documents"].values() for cid in entry["chunk_ids"]
+        )
+        self.assertEqual(manifest_ids, after["ids"])
+
+    def test_leftover_backup_never_deleted_when_new_build_fails(self):
+        paths = self.derived_paths()
+        os.rename(paths["storage"], paths["old"])
+        paths["storage"].mkdir()
+        (paths["storage"] / "marker.txt").write_text("unverified partial rebuild\n")
+        paths["staging_manifest"].write_text("{}\n")
+
+        with mock.patch(
+            "haai_rag.maintenance.write_state",
+            side_effect=RuntimeError("injected staging build failure"),
+        ):
+            with self.assertRaises(RuntimeError):
+                rebuild(self.bundle)
+
+        self.assert_previous_state_intact()
+        self.assertFalse((paths["storage"] / "marker.txt").exists())
+        self.assertFalse(paths["old"].exists())
+        self.assert_no_derived_leftovers()
+
+        rebuild(self.bundle)
+
+    def test_rebuild_preserves_unrelated_bundle_content(self):
+        (self.bundle / "notes.txt").write_text("admin notes, not RAG state\n")
+        unrelated = self.bundle / "unrelated_dir"
+        unrelated.mkdir()
+        (unrelated / "keep.txt").write_text("keep me\n")
+
+        rebuild(self.bundle)
+
+        self.assertEqual((self.bundle / "notes.txt").read_text(), "admin notes, not RAG state\n")
+        self.assertEqual((unrelated / "keep.txt").read_text(), "keep me\n")
+        self.assert_no_derived_leftovers()
+
+    def test_rebuild_with_dangerous_storage_config_rejected_before_destruction(self):
+        (self.bundle / "config.yaml").write_text("storage:\n  directory: .\n")
+        docs_before = sorted(
+            p.relative_to(self.bundle).as_posix()
+            for p in (self.bundle / "docs").rglob("*")
+            if p.is_file()
+        )
+        result = run_cli("rebuild", "--bundle", str(self.bundle))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("bundle root", result.stderr)
+        docs_after = sorted(
+            p.relative_to(self.bundle).as_posix()
+            for p in (self.bundle / "docs").rglob("*")
+            if p.is_file()
+        )
+        self.assertEqual(docs_before, docs_after)
+        self.assertTrue((self.bundle / "manifest.json").exists())
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), self.manifest_before
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

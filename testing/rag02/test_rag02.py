@@ -442,5 +442,125 @@ class CliTests(unittest.TestCase):
         self.assertTrue((bundle / "manifest.json").is_file())
 
 
+class StoragePathSafetyTests(unittest.TestCase):
+    """Follow-up: storage-path validation must reject layouts that could let
+    maintenance operations destroy documents, the bundle or another
+    instance's database — before any destructive operation runs."""
+
+    def setUp(self):
+        self.bundle = copy_fixture("bundle_beta")
+        self.decoy = Path(tempfile.mkdtemp(prefix="rag02-decoy-"))
+        (self.decoy / "other_instance.sqlite3").write_text("another instance's data\n")
+        (self.decoy / "marker.txt").write_text("unrelated\n")
+
+    def assert_decoy_untouched(self):
+        self.assertEqual(
+            (self.decoy / "other_instance.sqlite3").read_text(),
+            "another instance's data\n",
+        )
+        self.assertEqual((self.decoy / "marker.txt").read_text(), "unrelated\n")
+
+    def _rejected(self, config_text: str, label: str):
+        with self.subTest(label=label):
+            (self.bundle / "config.yaml").write_text(config_text)
+            with self.assertRaises(ConfigError) as ctx:
+                load_config(self.bundle)
+            result = run_cli("build", "--bundle", str(self.bundle))
+            self.assertEqual(result.returncode, 2, f"{label}: {result.stderr}")
+            self.assertFalse((self.bundle / "manifest.json").exists())
+            self.assertFalse((self.bundle / "chroma_data").exists())
+            self.assertTrue((self.bundle / "docs" / "quickstart.txt").is_file())
+            return str(ctx.exception)
+
+    def test_storage_at_bundle_root_rejected(self):
+        message = self._rejected("storage:\n  directory: .\n", "storage == bundle root")
+        self.assertIn("bundle root", message)
+
+    def test_storage_equal_to_documents_rejected(self):
+        message = self._rejected(
+            "storage:\n  directory: ./docs\n", "storage == documents"
+        )
+        self.assertIn("documents directory", message)
+
+    def test_storage_containing_documents_rejected(self):
+        self._rejected(
+            "documents:\n  directory: ./data/docs\nstorage:\n  directory: ./data\n",
+            "storage contains documents",
+        )
+
+    def test_storage_inside_documents_rejected(self):
+        self._rejected(
+            "storage:\n  directory: ./docs/generated\n", "storage inside documents"
+        )
+
+    def test_storage_path_colliding_with_manifest_rejected(self):
+        self._rejected(
+            "storage:\n  directory: ./manifest.json\n", "storage collides with manifest"
+        )
+
+    def test_documents_outside_bundle_rejected(self):
+        message = self._rejected(
+            f"documents:\n  directory: {self.decoy}\n",
+            "documents outside bundle (absolute)",
+        )
+        self.assertIn("outside the bundle", message)
+
+    def test_storage_outside_bundle_absolute_rejected(self):
+        message = self._rejected(
+            f"storage:\n  directory: {self.decoy}\n",
+            "storage outside bundle (absolute)",
+        )
+        self.assertIn("outside the bundle", message)
+        self.assert_decoy_untouched()
+
+    def test_storage_escaping_via_dotdot_rejected(self):
+        self._rejected(
+            "storage:\n  directory: ../outside-db\n", "storage via .."
+        )
+        self.assertFalse((self.bundle.parent / "outside-db").exists())
+
+    def test_storage_symlink_escape_rejected(self):
+        os.symlink(self.decoy, self.bundle / "chroma_data")
+        try:
+            with self.assertRaises(ConfigError) as ctx:
+                load_config(self.bundle)
+            self.assertIn("outside the bundle", str(ctx.exception))
+            result = run_cli("build", "--bundle", str(self.bundle))
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse((self.bundle / "manifest.json").exists())
+            self.assert_decoy_untouched()
+        finally:
+            (self.bundle / "chroma_data").unlink()
+
+    def test_documents_symlink_escape_rejected(self):
+        link = self.bundle / "docs_link"
+        os.symlink(self.decoy, link)
+        try:
+            (self.bundle / "config.yaml").write_text(
+                "documents:\n  directory: ./docs_link\n"
+            )
+            with self.assertRaises(ConfigError):
+                load_config(self.bundle)
+            self.assert_decoy_untouched()
+        finally:
+            link.unlink()
+
+    def test_symlinked_storage_inside_bundle_still_valid(self):
+        real = self.bundle / "generated"
+        real.mkdir()
+        os.symlink("generated", self.bundle / "chroma_link")
+        try:
+            (self.bundle / "config.yaml").write_text(
+                "storage:\n  directory: ./chroma_link\n"
+            )
+            config = load_config(self.bundle)
+            self.assertEqual(config.storage_directory, self.bundle / "chroma_link")
+            report = build(self.bundle)
+            self.assertEqual(report.documents_indexed, 2)
+            self.assertTrue((real / "chroma.sqlite3").exists() or any(real.iterdir()))
+        finally:
+            (self.bundle / "chroma_link").unlink()
+
+
 if __name__ == "__main__":
     unittest.main()

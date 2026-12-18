@@ -83,7 +83,7 @@ my-cluster-rag/
 | `retrieval.top_k` | `5` | results per query (effective from RAG-04) |
 | `retrieval.distance_threshold` | `null` | optional Chroma distance cutoff, disabled by default (effective from RAG-04) |
 
-Unsupported selectors, unknown keys, wrong types and invalid ranges are rejected with explicit errors; there is no silent fallback. Editing files in the bundle never triggers indexing — all maintenance is explicit (RAG-DESIGN.md §5.3).
+Unsupported selectors, unknown keys, wrong types and invalid ranges are rejected with explicit errors; there is no silent fallback. Storage-path safety rules (see below) are enforced at the same point. Editing files in the bundle never triggers indexing — all maintenance is explicit (RAG-DESIGN.md §5.3).
 
 ### Administrator CLI
 
@@ -137,10 +137,19 @@ Compatibility rules (RAG-DESIGN.md §5.2): changing `ingestion.chunking.*` makes
 
 Exit codes: 0 success; 1 operational failure (including maintenance-lock conflicts); 2 invalid configuration/usage.
 
+#### Storage-path safety
+
+Configuration load-time validation (before any maintenance operation) guarantees that generated state can only ever live in the instance's own bundle:
+
+- `documents.directory` and `storage.directory` must resolve (symlinks followed) **inside the bundle** — absolute paths, `..` escapes and symlinks pointing outside are rejected;
+- `storage.directory` must not be the bundle root, must not collide with the manifest, and must not overlap the documents directory in either direction (equal to, containing, or inside it);
+- all cleanup/replacement operations additionally verify each path they remove is instance-owned generated state inside the bundle (`ingest.remove_generated_path`), so build/rebuild can never delete source documents, unrelated bundle files or another instance's database.
+
 #### Maintenance safety and coordination
 
 - All mutating commands hold an exclusive per-bundle lock file (`.haai-maintenance.lock` in the bundle root) while running; overlapping maintenance on the same instance is refused with the holder's identity. Locks older than one hour are treated as stale (e.g. left by a killed job) and are broken with a warning. Separate bundles lock independently.
-- A failed `sync` rolls back every mutation (partially inserted chunks removed, previously deleted chunks restored **with their original embeddings**), so the last valid database and manifest survive intact; a failed `rebuild` never touches the existing state (staging is discarded).
+- `sync` records every intended chunk ID **before** inserting it and protects the whole mutation sequence including the final manifest write: any failure — including a mid-batch insertion failure or a manifest-write failure after successful database writes — rolls back every mutation (partially inserted chunks removed, previously deleted chunks restored **with their original embeddings**), so the last valid database and manifest survive byte-identical.
+- `rebuild` builds into a staging directory, swaps it in, **verifies** the swapped database (chunk count and staged manifest) and only then commits the new manifest with an atomic replace. The previous database is kept aside as `chroma_data.rebuild-old` until the commit succeeds; any failure during staging, the swap, verification or the manifest replacement restores the previous valid database and manifest, and an incomplete recovery preserves the backup with precise instructions. Leftovers from an interrupted rebuild (e.g. a killed job) are reconciled at the next rebuild start: if the commit never happened the previous database is restored, if it did the stale backup is discarded.
 - `sync` refuses to run when the manifest and index disagree, or when a document's rollback data cannot be captured — it tells you to run `rebuild` instead of silently healing inconsistent state.
 - After a `rebuild`, any process that still holds the old database open must reopen it (the CLI does; long-running consumers follow the stop → maintain → restart lifecycle of RAG-DESIGN.md §8.2).
 - The maintenance lock is the coordination boundary for the future MCP server (RAG-05): `haai_rag.locks.is_locked(bundle_dir)` reports whether maintenance holds an instance, so serving can refuse during maintenance.

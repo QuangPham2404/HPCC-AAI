@@ -185,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
 
             report = rebuild(args.bundle)
             print(f"rebuilt knowledge state for bundle {report.bundle_dir}")
+            for note in report.recovery_notes:
+                print(f"  recovery    : {note}")
             print(f"  documents indexed : {report.documents_indexed}")
             print(f"  chunks created    : {report.chunks_created}")
             if report.previous_chunks >= 0:
