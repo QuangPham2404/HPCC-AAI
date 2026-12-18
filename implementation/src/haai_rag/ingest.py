@@ -19,6 +19,7 @@ from .chunking import split_documents
 from .config import Config, load_config
 from .errors import IngestError
 from .loaders import load_document
+from .locks import maintenance_lock
 from .manifest import document_entry, document_hash, new_manifest, write_manifest_atomic, utc_now
 from .store import VectorStore, get_embedding_function
 
@@ -166,32 +167,14 @@ def load_document_chunks(path: Path, config: Config) -> DocumentChunks:
     )
 
 
-def build(bundle_dir: str | Path) -> BuildReport:
-    """Initialize an instance's persistent knowledge state from its bundle.
+def prepare_documents(config: Config) -> tuple[DiscoverResult, list[DocumentChunks]]:
+    """Discover and fully load/parse/chunk every supported document.
 
-    Refuses to touch existing state (use sync/rebuild for maintenance once
-    available). Fails before writing anything if any supported document
-    cannot be loaded, and cleans up partial writes on failure so no invalid
-    state is left behind or reported as success.
+    Raises IngestError listing every unreadable document. Used by build and
+    rebuild; performs no writes.
     """
 
-    started = time.monotonic()
-    config = load_config(bundle_dir)
-
-    if config.manifest_path.exists():
-        raise IngestError(
-            f"knowledge state already exists ({config.manifest_path}); "
-            f"this bundle is already initialized — use 'sync' or 'rebuild'"
-        )
-    if config.storage_directory.exists():
-        if any(config.storage_directory.iterdir()):
-            raise IngestError(
-                f"storage directory {config.storage_directory} already exists and "
-                f"is not empty; refusing to overwrite existing data"
-            )
-
     discovery = discover_documents(config)
-
     loaded: list[DocumentChunks] = []
     failures: list[str] = []
     for path in discovery.supported:
@@ -201,9 +184,23 @@ def build(bundle_dir: str | Path) -> BuildReport:
             failures.append(str(exc))
     if failures:
         raise IngestError(
-            "build aborted: document(s) could not be loaded:\n  "
+            "operation aborted: document(s) could not be loaded:\n  "
             + "\n  ".join(failures)
         )
+    return discovery, loaded
+
+
+def write_state(
+    config: Config,
+    loaded: list[DocumentChunks],
+    storage_directory: Path,
+    manifest_path: Path,
+) -> int:
+    """Write documents, embeddings and the manifest to explicit target paths.
+
+    Creates the storage directory; on any failure removes everything it
+    wrote so no partial state survives. Returns the number of chunks stored.
+    """
 
     all_ids: list[str] = []
     all_texts: list[str] = []
@@ -213,47 +210,74 @@ def build(bundle_dir: str | Path) -> BuildReport:
         all_texts.extend(doc_chunks.texts)
         all_metadatas.extend(doc_chunks.metadatas)
 
-    created_storage = False
-    if not config.storage_directory.exists():
-        config.storage_directory.mkdir(parents=True, exist_ok=True)
-        created_storage = True
-
+    storage_directory.mkdir(parents=True, exist_ok=True)
     try:
-        embedding_function = get_embedding_function()
-        store = VectorStore(config.storage_directory, create=True)
-        if not all_ids:
-            store.ensure_collection(embedding_function)
-        else:
-            store.add_chunks(
-                all_ids, all_texts, all_metadatas, config.batch_size,
+        if all_ids:
+            embedding_function = get_embedding_function()
+            VectorStore(storage_directory, create=True).add_chunks(
+                all_ids,
+                all_texts,
+                all_metadatas,
+                config.batch_size,
                 embedding_function=embedding_function,
             )
-
+        else:
+            VectorStore(storage_directory, create=True).ensure_collection(
+                get_embedding_function()
+            )
         indexed_at = utc_now()
         documents = {
             doc.relpath: document_entry(doc.content_hash, doc.chunk_ids, indexed_at)
             for doc in loaded
         }
         manifest = new_manifest(config, documents, created_at=indexed_at)
-        write_manifest_atomic(config.manifest_path, manifest)
+        write_manifest_atomic(manifest_path, manifest)
     except Exception as exc:
-        if created_storage:
-            shutil.rmtree(config.storage_directory, ignore_errors=True)
-        else:
-            for item in config.storage_directory.iterdir():
-                shutil.rmtree(item, ignore_errors=True) if item.is_dir() else item.unlink()
-        if config.manifest_path.exists():
-            config.manifest_path.unlink()
+        shutil.rmtree(storage_directory, ignore_errors=True)
+        if manifest_path.exists():
+            manifest_path.unlink()
         if isinstance(exc, IngestError):
             raise
-        raise IngestError(f"build failed and partial state was removed: {exc}") from exc
+        raise IngestError(f"write failed and partial state was removed: {exc}") from exc
+    return len(all_ids)
+
+
+def build(bundle_dir: str | Path) -> BuildReport:
+    """Initialize an instance's persistent knowledge state from its bundle.
+
+    Refuses to touch existing state (use sync/rebuild for maintenance).
+    Fails before writing anything if any supported document cannot be
+    loaded, and cleans up partial writes on failure so no invalid state is
+    left behind or reported as success.
+    """
+
+    started = time.monotonic()
+    config = load_config(bundle_dir)
+
+    with maintenance_lock(config.bundle_dir, command="build"):
+        if config.manifest_path.exists():
+            raise IngestError(
+                f"knowledge state already exists ({config.manifest_path}); "
+                f"this bundle is already initialized — use 'sync' or 'rebuild'"
+            )
+        if config.storage_directory.exists():
+            if any(config.storage_directory.iterdir()):
+                raise IngestError(
+                    f"storage directory {config.storage_directory} already exists "
+                    f"and is not empty; refusing to overwrite existing data"
+                )
+
+        discovery, loaded = prepare_documents(config)
+        chunks_created = write_state(
+            config, loaded, config.storage_directory, config.manifest_path
+        )
 
     return BuildReport(
         bundle_dir=str(config.bundle_dir),
         storage_directory=str(config.storage_directory),
         manifest_path=str(config.manifest_path),
         documents_indexed=len(loaded),
-        chunks_created=len(all_ids),
+        chunks_created=chunks_created,
         skipped_unsupported=list(discovery.unsupported),
         ignored_hidden=list(discovery.ignored_hidden),
         duration_seconds=time.monotonic() - started,

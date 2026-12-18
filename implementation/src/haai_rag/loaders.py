@@ -122,7 +122,7 @@ class RSTTextLoader(BaseLoader):
         try:
             rendered = publish_string(
                 text,
-                writer_name="html5",
+                writer="html5",
                 settings_overrides={"halt_level": 3, "report_level": 5},
             )
         except Exception as exc:

@@ -36,6 +36,7 @@ bash implementation/setup-env.sh
 ```bash
 bash testing/rag01/run_smoke.sh      # imports, APIs, versions, uv pip check
 bash testing/rag02/run_tests.sh      # RAG-02 suite (build/ingestion/manifest)
+bash testing/rag03/run_tests.sh      # RAG-03 suite (sync/rebuild/status) + RAG-02 regression
 ```
 
 `testing/rag01/smoke-job.sh` runs the smoke check as a bounded Slurm job (2 CPUs, 4 GiB, 10 min; submit from the repository root with `sbatch -A <project> testing/rag01/smoke-job.sh`).
@@ -86,25 +87,56 @@ Unsupported selectors, unknown keys, wrong types and invalid ranges are rejected
 ### Administrator CLI
 
 ```bash
-implementation/.venv/bin/haai-rag build --bundle /path/to/my-cluster-rag
+implementation/.venv/bin/haai-rag build   --bundle /path/to/my-cluster-rag
+implementation/.venv/bin/haai-rag sync   --bundle /path/to/my-cluster-rag
+implementation/.venv/bin/haai-rag rebuild --bundle /path/to/my-cluster-rag
+implementation/.venv/bin/haai-rag status --bundle /path/to/my-cluster-rag
 ```
 
-`build` initializes the persistent knowledge state (documents → chunks → embeddings → `chroma_data/` + `manifest.json`). It refuses to touch existing state and cleans up completely if any document fails to load. Exit codes: 0 success, 1 operational failure, 2 invalid configuration/usage.
+| Command | Semantics |
+| --- | --- |
+| `build` | Initialize `chroma_data/` + `manifest.json` from the bundle. Refuses to touch existing state; cleans up completely on failure. |
+| `sync` | Incrementally reconcile database and manifest with the current documents: insert new, replace modified (detected by SHA-256 content hash, independent of timestamps), remove deleted, skip unchanged (their chunk IDs and stored embeddings are preserved — no re-embedding). No-op when nothing changed. |
+| `rebuild` | Regenerate the whole index from the current documents into a staging directory and swap it in only on success. Recovery path for corrupted state and for embedding-model changes (embedding spaces are never mixed). |
+| `status` | Read-only report: state, document/chunk counts, manifest↔index consistency, pending changes, configuration compatibility, retrieval settings, lock state. Never mutates, never instantiates the embedding function (no model downloads). |
 
-`sync`, `rebuild` and `status` (manual maintenance, RAG-03) and `search` (retrieval testing, RAG-04) are being added by their tasks; `serve` (MCP exposure) follows in RAG-05.
+Compatibility rules (RAG-DESIGN.md §5.2): changing `ingestion.chunking.*` makes `sync` reindex all documents; a different embedding model in persisted state versus configuration is rejected with an explicit rebuild requirement; retrieval-only settings (`retrieval.*`) never trigger re-embedding.
+
+Exit codes: 0 success; 1 operational failure (including maintenance-lock conflicts); 2 invalid configuration/usage.
+
+#### Maintenance safety and coordination
+
+- All mutating commands hold an exclusive per-bundle lock file (`.haai-maintenance.lock` in the bundle root) while running; overlapping maintenance on the same instance is refused with the holder's identity. Locks older than one hour are treated as stale (e.g. left by a killed job) and are broken with a warning. Separate bundles lock independently.
+- A failed `sync` rolls back every mutation (partially inserted chunks removed, previously deleted chunks restored **with their original embeddings**), so the last valid database and manifest survive intact; a failed `rebuild` never touches the existing state (staging is discarded).
+- `sync` refuses to run when the manifest and index disagree, or when a document's rollback data cannot be captured — it tells you to run `rebuild` instead of silently healing inconsistent state.
+- After a `rebuild`, any process that still holds the old database open must reopen it (the CLI does; long-running consumers follow the stop → maintain → restart lifecycle of RAG-DESIGN.md §8.2).
+- The maintenance lock is the coordination boundary for the future MCP server (RAG-05): `haai_rag.locks.is_locked(bundle_dir)` reports whether maintenance holds an instance, so serving can refuse during maintenance.
+
+#### Typical maintenance workflow
+
+```bash
+haai-rag status --bundle ./my-cluster-rag     # inspect state and pending changes
+# ... edit documents and/or config.yaml directly (editing alone never mutates the database) ...
+haai-rag sync --bundle ./my-cluster-rag       # apply changes incrementally
+haai-rag status --bundle ./my-cluster-rag     # verify consistency
+# recovery / embedding-model change:
+haai-rag rebuild --bundle ./my-cluster-rag
+```
 
 ### Package layout
 
 ```text
 implementation/src/haai_rag/
-  config.py     # unified per-instance configuration + validation
-  loaders.py    # per-format document loaders (LangChain + canonical parsers)
-  chunking.py   # recursive character splitting
-  store.py      # persistent ChromaDB wrapper (batched inserts, queries)
-  manifest.py   # indexing manifest (hashes, chunk IDs, effective config)
-  ingest.py     # build orchestration (discovery, load, chunk, embed, persist)
-  cli.py        # haai-rag command-line interface
-  errors.py     # typed error hierarchy
+  config.py       # unified per-instance configuration + validation
+  loaders.py      # per-format document loaders (LangChain + canonical parsers)
+  chunking.py     # recursive character splitting
+  store.py        # persistent ChromaDB wrapper (batched inserts, queries, restores)
+  manifest.py     # indexing manifest (hashes, chunk IDs, effective config)
+  ingest.py       # discovery, load/chunk helpers and the build operation
+  maintenance.py  # sync, rebuild and status operations
+  locks.py        # per-instance maintenance lock (RAG-05 coordination boundary)
+  cli.py          # haai-rag command-line interface
+  errors.py       # typed error hierarchy
 ```
 
 `chunking.py` and `store.py` adapt the AMD HPC Assistant ingestion baseline (`setup/build_db.py`, MIT License, Copyright Advanced Micro Devices, Inc.); the corresponding files carry SPDX attribution headers.

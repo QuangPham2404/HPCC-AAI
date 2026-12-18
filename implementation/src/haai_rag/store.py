@@ -32,6 +32,15 @@ _INCLUDE_ALL = ["documents", "metadatas", "embeddings"]
 _INCLUDE_QUERY = ["documents", "metadatas", "distances"]
 
 
+def _batch_ranges(total: int, batch_size: int) -> list[tuple[int, int]]:
+    if batch_size < 1:
+        raise StoreError(f"batch size must be >= 1, got {batch_size}")
+    return [
+        (start, min(start + batch_size, total))
+        for start in range(0, total, batch_size)
+    ]
+
+
 def get_embedding_function() -> Any:
     """Return the single supported embedding function (Chroma default MiniLM).
 
@@ -99,21 +108,49 @@ class VectorStore:
         batch_size: int,
         *,
         embedding_function: Any = None,
+        embeddings: Sequence[Sequence[float]] | None = None,
     ) -> int:
-        """Insert chunks in bounded batches, embedding documents with the
-        collection's embedding function. Returns the number of chunks added."""
+        """Insert chunks in bounded batches.
+
+        With ``embeddings`` None, documents are embedded with the
+        collection's embedding function (normal ingestion). With explicit
+        ``embeddings``, the given vectors are stored as-is — used only to
+        restore previously captured chunks during a maintenance rollback.
+        Returns the number of chunks added."""
 
         if not ids:
             return 0
-        collection = self._collection(create=True, embedding_function=embedding_function)
-        try:
-            for start in range(0, len(ids), batch_size):
-                end = min(start + batch_size, len(ids))
-                collection.add(
-                    ids=list(ids[start:end]),
-                    documents=list(documents[start:end]),
-                    metadatas=list(metadatas[start:end]),
+        if embeddings is None:
+            collection = self._collection(
+                create=True, embedding_function=embedding_function
+            )
+            payload: list[dict[str, Any]] = [
+                {
+                    "ids": list(ids[start:end]),
+                    "documents": list(documents[start:end]),
+                    "metadatas": list(metadatas[start:end]),
+                }
+                for start, end in _batch_ranges(len(ids), batch_size)
+            ]
+        else:
+            if len(embeddings) != len(ids):
+                raise StoreError(
+                    f"restore mismatch: {len(embeddings)} embeddings for "
+                    f"{len(ids)} chunks"
                 )
+            collection = self._collection(create=False)
+            payload = [
+                {
+                    "ids": list(ids[start:end]),
+                    "documents": list(documents[start:end]),
+                    "metadatas": list(metadatas[start:end]),
+                    "embeddings": [list(e) for e in embeddings[start:end]],
+                }
+                for start, end in _batch_ranges(len(ids), batch_size)
+            ]
+        try:
+            for batch in payload:
+                collection.add(**batch)
         except Exception as exc:
             raise StoreError(
                 f"failed to insert chunks into {self.path}: {exc}"
@@ -166,11 +203,7 @@ class VectorStore:
             return collection.query(
                 query_texts=list(query_texts),
                 n_results=n_results,
-                include=[
-                    IncludeEnum.documents,
-                    IncludeEnum.metadatas,
-                    IncludeEnum.distances,
-                ],
+                include=_INCLUDE_QUERY,
             )
         except Exception as exc:
             raise StoreError(f"query failed against {self.path}: {exc}") from exc
