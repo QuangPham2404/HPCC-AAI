@@ -3,7 +3,10 @@ test_admin_controlled_settings_differ_between_instances (test_rag05.IndependentI
   self.gen = func(*args, **kwds)
 ok
 test_concurrent_same_bundle_serving_refused (test_rag05.IndependentInstancesTests.test_concurrent_same_bundle_serving_refused) ... ok
-test_distinct_corpora_no_cross_instance_results (test_rag05.IndependentInstancesTests.test_distinct_corpora_no_cross_instance_results) ... ok
+test_distinct_corpora_no_cross_instance_results (test_rag05.IndependentInstancesTests.test_distinct_corpora_no_cross_instance_results) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/selectors.py:74: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/rag05-cluster_alpha-rkg002cq/serve-cluster_alpha-60871.log' mode='w' encoding='utf-8'>
+  raise KeyError("{!r} is not registered".format(fileobj)) from None
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
 test_stop_and_maintain_one_instance_other_remains_queryable (test_rag05.IndependentInstancesTests.test_stop_and_maintain_one_instance_other_remains_queryable) ... ok
 test_admin_boundaries_and_invalid_input (test_rag05.LiveMcpProtocolTests.test_admin_boundaries_and_invalid_input) ... ok
 test_initialize_and_tool_discovery (test_rag05.LiveMcpProtocolTests.test_initialize_and_tool_discovery) ... ok
@@ -34,7 +37,7 @@ test_service_and_retrieval_changes_do_not_require_reindexing (test_rag05.Service
 test_graceful_stop_releases_lock_and_restart_persists_without_reindexing (test_rag05.ServiceLifecycleTests.test_graceful_stop_releases_lock_and_restart_persists_without_reindexing) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
   self.gen = func(*args, **kwds)
 ok
-test_hard_crash_leaves_recoverable_lock (test_rag05.ServiceLifecycleTests.test_hard_crash_leaves_recoverable_lock) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=179 encoding='UTF-8'>
+test_hard_crash_leaves_recoverable_lock (test_rag05.ServiceLifecycleTests.test_hard_crash_leaves_recoverable_lock) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/rag05-cluster_alpha-cd1nn33h/serve-cluster_alpha-45351.log' mode='w' encoding='utf-8'>
   if method() is not None:
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -44,7 +47,7 @@ test_startup_output_reports_effective_endpoint (test_rag05.ServiceLifecycleTests
 test_stop_update_validate_restart_flow_changes_retrieval (test_rag05.ServiceLifecycleTests.test_stop_update_validate_restart_flow_changes_retrieval) ... ok
 
 ----------------------------------------------------------------------
-Ran 36 tests in 39.703s
+Ran 36 tests in 39.758s
 
 OK
 === RAG-04 regression suite ===
@@ -71,7 +74,7 @@ test_result_contract (test_rag04.StructuredResultTests.test_result_contract) ...
 test_text_identical_to_stored_chunks (test_rag04.StructuredResultTests.test_text_identical_to_stored_chunks) ... ok
 
 ----------------------------------------------------------------------
-Ran 21 tests in 18.071s
+Ran 21 tests in 17.736s
 
 OK
 === RAG-03 regression suite ===
@@ -114,7 +117,7 @@ test_manifest_write_failure_after_db_writes_rolls_back (test_rag03.SyncFailureIn
 test_midbatch_insertion_failure_rolls_back_fully (test_rag03.SyncFailureInjectionTests.test_midbatch_insertion_failure_rolls_back_fully) ... ok
 
 ----------------------------------------------------------------------
-Ran 37 tests in 58.243s
+Ran 37 tests in 57.044s
 
 OK
 === RAG-02 regression suite ===
@@ -158,6 +161,6 @@ test_storage_symlink_escape_rejected (test_rag02.StoragePathSafetyTests.test_sto
 test_symlinked_storage_inside_bundle_still_valid (test_rag02.StoragePathSafetyTests.test_symlinked_storage_inside_bundle_still_valid) ... ok
 
 ----------------------------------------------------------------------
-Ran 38 tests in 46.747s
+Ran 38 tests in 44.307s
 
 OK

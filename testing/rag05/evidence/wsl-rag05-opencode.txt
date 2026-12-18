@@ -1,0 +1,28 @@
+$ opencode --version
+1.18.35
+
+$ opencode mcp list   (project opencode.json registers haai-rag-alpha: type=remote, url=http://127.0.0.1:8021/mcp, enabled=true)
+[0m
+┌  MCP Servers
+│
+●  ✓ haai-rag-alpha [90mconnected
+│      [90mhttp://127.0.0.1:8021/mcp
+│
+└  1 server(s)
+
+
+$ opencode run --agent build "List the MCP tools available from the haai-rag-alpha server and then call retrieve_docs with the query: maximum walltime. Report the top result text and its source file only."
+(2 min later, same project directory)
+
+
+> build · ntuhpc-large
+
+⚙ list_mcp_resource_templates MCP resource templates: haai-rag-alpha
+⚙ haai-rag-alpha_retrieve_docs {"query":"maximum walltime"}
+**Tools from haai-rag-alpha:** `retrieve_docs` (the only tool; no resources or resource templates are exposed).
+
+**Top result for "maximum walltime":**
+
+> "AlphaGrid Job Scheduling Guide ... All compute work on the AlphaGrid cluster is submitted through the asubmit command. Interactive development sessions use alogin instead. Job scripts are plain text files listing resource requests followed by the program to run. The maximum walltime for any job on AlphaGrid is 8 hours. Longer simulations must use checkpointing and restart chains. Jobs exceeding the walltime limit are terminated by the scheduler and reported with state TIMEOUT. GPU nodes on AlphaGrid are requested with the --accelerator flag ... Priority on AlphaGrid is computed from fair-share usage over the last 30 days, job size and waiting time..."
+
+Source file: `scheduling.txt`

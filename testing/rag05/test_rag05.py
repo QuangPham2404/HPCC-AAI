@@ -77,28 +77,42 @@ def run_cli(*args: str, timeout: float = 300.0) -> subprocess.CompletedProcess:
 
 
 class ServerProcess:
-    """A real `haai-rag serve` subprocess plus readiness handling."""
+    """A real `haai-rag serve` subprocess plus readiness handling.
+
+    Output goes to a log file, never an undrained pipe: on PRACE the server's
+    stderr (uvicorn request logs plus onnxruntime affinity warnings) can
+    exceed the 64 KiB pipe buffer, which blocks the server on its next log
+    write and wedges it mid-request — observed as a client hang in job 3128.
+    """
 
     def __init__(self, bundle: Path, port: int, *extra: str):
         self.bundle = bundle
         self.port = port
+        self.log_path = bundle.parent / f"serve-{bundle.name}-{port}.log"
+        self._log_handle = open(self.log_path, "w", encoding="utf-8")
+        self.output = ""
         self.proc = subprocess.Popen(
             [PYTHON, "-m", "haai_rag", "serve", "--bundle", str(bundle),
              "--port", str(port), *extra],
-            stdout=subprocess.PIPE,
+            stdout=self._log_handle,
             stderr=subprocess.STDOUT,
             text=True,
         )
-        self.output = ""
 
     def url(self, endpoint: str = "/mcp") -> str:
         return f"http://{HOST}:{self.port}{endpoint}"
 
-    def wait_ready(self, timeout: float = 90.0) -> "ServerProcess":
+    def _read_log(self) -> str:
+        try:
+            return self.log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+
+    def wait_ready(self, timeout: float = 180.0) -> "ServerProcess":
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                self.output = self.proc.stdout.read() if self.proc.stdout else ""
+                self.output = self._read_log()
                 raise AssertionError(
                     f"server exited early with {self.proc.returncode}:\n{self.output}"
                 )
@@ -114,11 +128,14 @@ class ServerProcess:
             return self.proc
         self.proc.send_signal(sig)
         try:
-            self.output, _ = self.proc.communicate(timeout=timeout)
+            self.proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             self.proc.kill()
-            self.output, _ = self.proc.communicate()
+            self.proc.wait()
+            self.output = self._read_log()
             raise AssertionError(f"server did not stop on signal {sig}:\n{self.output}")
+        self.output = self._read_log()
+        self._log_handle.close()
         return self.proc
 
     def assert_stopped_cleanly(self) -> None:
@@ -129,10 +146,14 @@ class ServerProcess:
 
 
 async def _with_session(url: str, fn) -> object:
-    async with streamablehttp_client(url) as (read, write, _):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            return await fn(session)
+    # A generous overall timeout: a wedged server must fail the test
+    # instead of hanging the whole suite (observed on PRACE before the
+    # server-output-to-pipe fix).
+    with anyio.fail_after(300):
+        async with streamablehttp_client(url) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                return await fn(session)
 
 
 def mcp_call(url: str, fn) -> object:
@@ -792,9 +813,13 @@ class IndependentInstancesTests(unittest.TestCase):
     def test_concurrent_same_bundle_serving_refused(self):
         second = ServerProcess(self.alpha, free_port())
         try:
-            output = second.proc.communicate(timeout=120)[0]
+            deadline = time.monotonic() + 120
+            while second.proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.5)
+            self.assertIsNotNone(second.proc.poll(), "second server did not exit")
+            second.output = second._read_log()
             self.assertEqual(second.proc.returncode, 1)
-            self.assertIn("another MCP service already serves", output)
+            self.assertIn("another MCP service already serves", second.output)
         finally:
             if second.proc.poll() is None:
                 second.proc.kill()
