@@ -58,14 +58,65 @@ These task-level criteria support design AC1, AC2, AC4, AC8 and AC10; full retri
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment when execution begins. Keep Section 1 unchanged.
-- Status: Not started / In progress / Blocked / Complete
-- Last updated:
-- Implementation summary and changed files
-- Exact commands/tests and results per acceptance ID, evidence paths, regression results; explicitly identify failures and unrun checks
-- GitHub branch and tested implementation SHA(s), archive paths, matching PRACE state stamp, job IDs/status/logs
-- New dependencies and reasons (if any), setup/usage notes
-- Remaining work, limitations, blockers
-- Handover and gate decision: advance only if explicitly assigned next stage and all required criteria verified; otherwise stop
-- Project-lead acceptance: Pending / Accepted only on explicit confirmation
-Update ../PROGRESS.md and commit/push task-scoped handover records before advancement. -->
+### Status
+
+- **Status:** Complete (agent-verified; project-lead acceptance pending)
+- **Last updated:** 18 December 2026
+- **Gate decision:** all R02-AC1–R02-AC6 verified on WSL and PRACE; the project lead explicitly assigned the ordered sequence RAG-02 → RAG-03 → RAG-04, so this report hands over to RAG-03 without further lead approval.
+
+### Implementation summary and changed files
+
+Delivered the `haai-rag` package (new `implementation/src/haai_rag/`, installable via the existing `setup-env.sh`; console script `haai-rag`):
+
+- `config.py` — one optional `config.yaml` per bundle with infrastructure defaults, strict validation (types, positive sizes, overlap < size, supported selectors, unknown-key rejection), paths resolved against the bundle directory. Design §9.1 schema: `documents`/`storage`/`ingestion`/`retrieval` (+ optional `name`).
+- `loaders.py` — per-format registry: `TextLoader` (txt), `PyPDFLoader` (pdf, page metadata), `Docx2txtLoader` (docx) from LangChain; `MarkdownTextLoader`/`RSTTextLoader` (HAAI `BaseLoader` subclasses) render via the canonical `markdown`/`docutils` parsers then extract plain text through a stdlib HTML stripper. Rationale: the only existing LangChain MD/RST loaders require `unstructured`, whose current base install pulls ~570 MB of transitive dependencies (spaCy, numba, llvmlite, pypandoc-binary) — disproportionate for the PoC; the design leaves the parser class choice open and requires light, explicit parsing behaviour, which this satisfies. All loader failures raise `DocumentLoadError` with the file path (no silent skips of supported files).
+- `chunking.py`, `store.py` — recursive character splitting (1000/200 default) and persistent ChromaDB with the default MiniLM embedding function; batched inserts. These adapt AMD `build_db.py` (MIT); SPDX attribution headers included. `store.get_embedding_function()` is the single embedding-function creation point.
+- `manifest.py` — JSON manifest at the bundle root: per-document SHA-256 content hash, chunk IDs, counts, effective indexing signature (chunking + embedding + storage + formats/batch + tool versions) for RAG-03 compatibility checks; atomic writes (`tmp` + `os.replace`).
+- `ingest.py` — recursive discovery (generated state excluded, hidden/office-lock files ignored, unsupported extensions reported not indexed), load-everything-before-write build flow, per-chunk IDs `{relpath}::{index:05d}` (same basename in different directories stays distinct), cleanup of partial state on failure, refusal to touch existing state.
+- `cli.py` — `haai-rag build --bundle DIR` with human-readable report; exit codes 0/1/2 (success/operational/validation).
+- `errors.py` — typed error hierarchy shared with RAG-03/04.
+
+Tests/fixtures under `testing/rag02/`: `test_rag02.py` (25 unittest cases), `run_tests.sh`, `prace-job.sh`, `fixtures/` (bundle_alpha mixed-format incl. unsupported file + same-basename nested doc; bundle_beta folder-only; bundle_config override bundle; deterministic stdlib-only binary generator `gen_fixtures.py` + committed PDF/DOCX artifacts + corrupt-PDF fixture). RAG-04's two topic bundles' binary fixtures are also produced by this generator (committed early).
+
+Other changes: `implementation/pyproject.toml` (renamed project `haai-rag-environment` → `haai-rag`, src layout, console script; new deps), `implementation/README.md` (bundle layout, config reference, CLI usage), root `.gitignore` (`__pycache__/`).
+
+### Verification per acceptance criterion (evidence: [testing/rag02/evidence/](../testing/rag02/evidence/))
+
+| ID | Result | Evidence |
+| --- | --- | --- |
+| R02-AC1 | PASS — all five formats indexed with verified parsed content (known needles per format), PDF page metadata correct and never fabricated for non-PDF, unsupported `.dat` reported and not indexed, two independent bundles (alpha/beta) build with no code changes and zero shared state/chunk IDs | `wsl-rag02-suite.txt` (MixedFormatBuildTests), `prace-rag02-summary.txt` job 3123 |
+| R02-AC2 | PASS — folder-only defaults verified; overrides (docs dir, storage dir, chunk 300/30, batch 2, top_k 3) applied incl. chunk-size ceiling on stored text and manifest signature; 27 invalid-config cases (types, ranges, selectors, unknown keys, malformed YAML) all rejected with exit 2 and **no state written**; relative paths resolve against the bundle from a foreign working directory | wsl suite (ConfigurationTests incl. CLI subprocess runs from another cwd) |
+| R02-AC3 | PASS — real 384-dim MiniLM embeddings stored (all chunks, dim verified), metadata complete, direct Chroma query returns the correct source; configured chunk size respected; batched-insert unit test; fresh-process reopen reproduces count and retrieves known content without re-ingestion; RAG-01 smoke rerun passed after dependency changes (118 packages, `uv pip check` clean) | wsl suite (RealIngestionTests); `wsl-rag02-suite.txt` smoke section |
+| R02-AC4 | PASS — recomputed SHA-256 equals manifest hashes; manifest ↔ index chunk-ID sets exactly equal and unique; effective indexing config recorded; repeated build refuses with state byte-identical; corrupt-PDF build fails naming the file with **no manifest and no chroma_data left**; injected mid-write storage failure cleans up; missing docs dir gives a clear error | wsl suite (ManifestConsistencyTests, CliTests) |
+| R02-AC5 | PASS — full local suite (25 tests, 38 s) plus PRACE integration from the exact pushed commit: fresh `~/haai-rag02-test` tree, env recreated from the committed lock (3.2 s), login-pod smoke OK, **job 3123 on the compute node: 25/25 tests OK in 127 s, MaxRSS 460 MB, COMPLETED 0:0** on the NFS home filesystem (write/reopen verified inside the suite) | `prace-rag02-summary.txt`, `prace-rag02-job-3123.txt` |
+| R02-AC6 | PASS — `implementation/README.md` documents bundle layout, all config options/defaults, build invocation, dependency additions and the state RAG-03 consumes (manifest schema, storage layout); GitHub checkpoint and this handover complete | this report + PROGRESS.md |
+
+Failures encountered and resolved: (1) chromadb 1.5.5's built-in MiniLM function is incompatible with `tokenizers>=1` (`enable_truncation` removed) → pinned `tokenizers<1` (0.23.3) with a documented reason in `pyproject.toml`. (2) First PDF fixture generator had object-numbering bugs → rewritten with asserted numbering. (3) A `__pycache__` artifact was accidentally committed and removed before push.
+
+### PRACE observations (recorded for later tasks)
+
+- **Compute nodes have no outbound HTTPS to the chroma model CDN** (job 3121: `httpx.ConnectTimeout` downloading `onnx.tar.gz` from `hpc-lab-lenovo`). The MiniLM cache (~80 MB) must be pre-warmed once on the login pod; `$HOME` is NFS-shared, after which jobs embed fully offline (job 3122: 6 s, 384-dim). Any future task that wipes `~/.cache/chroma` must repeat the login-pod warm-up.
+- ChromaDB persistent writes/reads on the NFS home work correctly under the bounded-job pattern (single writer, no concurrency) — verified by the full suite on the compute node.
+- The login-pod model warm-up (~31 s incl. download) and smoke checks stayed within the "light interactive work" policy; all embedding/build work ran in Slurm jobs (debug partition, 2 CPUs, 4 GiB, ≤20 min).
+
+### GitHub branch, tested SHAs and PRACE state
+
+- Branch: `main`. Tested implementation commit: **37aa169** (`37aa16909491f1d4fa4537dfdd8ad477126941d0`), pushed and verified against `git ls-remote` before synchronization.
+- Sync: `git archive` from that exact commit → full replacement of `~/haai-rag02-test`; remote state stamp verified equal to the pushed SHA before testing (quoted in job 3123 output).
+- Slurm jobs: 3121 (model-download probe, failure evidence), 3122 (warm-cache embed probe, COMPLETED 0:0), 3123 (full suite, COMPLETED 0:0).
+
+### New dependencies and reasons
+
+`pypdf` (PDF via PyPDFLoader), `docx2txt` (DOCX via Docx2txtLoader), `markdown` + `docutils` (MD/RST parsing in the HAAI loaders), `pyyaml` (config.yaml; previously only a transitive dep), `tokenizers<1` (keeps chromadb 1.5.5's default embedding function API-compatible). All committed together in `pyproject.toml` + `uv.lock`.
+
+### Remaining work, limitations and blockers
+
+- None within RAG-02 scope. Not established by this task (by design): incremental sync/rebuild/status (RAG-03), the retrieval interface (RAG-04), MCP exposure (RAG-05), production scalability or retrieval-quality benchmarking.
+- MiniLM semantic quality is baseline; only functional relevance was required and tested so far.
+- GPU nodes remain drained (not needed for this task).
+
+### Handover
+
+RAG-03 reuses: `ingest.discover_documents` / `load_document_chunks` (same loaders/splitter/embedding), `manifest.py` (hashes, chunk IDs, `compatibility_relevant()` for compatibility checks), `store.VectorStore` (add/delete/fetch for incremental updates), `config.py` (validation), and the `bundle/manifest.json` + `bundle/<storage>/` state layout documented in `implementation/README.md`.
+
+**Project-lead acceptance:** Pending (agent verification complete).
