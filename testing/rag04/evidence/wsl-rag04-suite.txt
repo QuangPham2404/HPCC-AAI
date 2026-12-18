@@ -1,0 +1,95 @@
+=== HAAI RAG-04 local verification (WSL) ===
+date: 2026-12-18T04:06:43Z
+host: Linux 6.6.87.2-microsoft-standard-WSL2 x86_64
+
+=== RAG-04 suite + RAG-03/02 regressions (run_tests.sh) ===
+=== RAG-04 suite ===
+test_full_backend_flow (test_rag04.CombinedBackendTests.test_full_backend_flow) ... ok
+test_default_top_k_and_override (test_rag04.ConfigurationAndBoundaryTests.test_default_top_k_and_override) ... ok
+test_distance_threshold_semantics (test_rag04.ConfigurationAndBoundaryTests.test_distance_threshold_semantics) ... ok
+test_empty_index_returns_empty_results (test_rag04.ConfigurationAndBoundaryTests.test_empty_index_returns_empty_results) ... ok
+test_fewer_chunks_than_k (test_rag04.ConfigurationAndBoundaryTests.test_fewer_chunks_than_k) ... ok
+test_incompatible_state_is_explicit (test_rag04.ConfigurationAndBoundaryTests.test_incompatible_state_is_explicit) ... ok
+test_invalid_and_empty_queries (test_rag04.ConfigurationAndBoundaryTests.test_invalid_and_empty_queries) ... ok
+test_invalid_retrieval_settings_rejected (test_rag04.ConfigurationAndBoundaryTests.test_invalid_retrieval_settings_rejected) ... ok
+test_missing_state_is_explicit_and_never_auto_initialized (test_rag04.ConfigurationAndBoundaryTests.test_missing_state_is_explicit_and_never_auto_initialized) ... ok
+test_query_side_overrides_are_not_possible (test_rag04.ConfigurationAndBoundaryTests.test_query_side_overrides_are_not_possible) ... ok
+test_search_performs_no_mutation (test_rag04.ConfigurationAndBoundaryTests.test_search_performs_no_mutation) ... ok
+test_different_admin_configurations (test_rag04.IndependentInstanceTests.test_different_admin_configurations) ... ok
+test_no_cross_instance_results (test_rag04.IndependentInstanceTests.test_no_cross_instance_results) ... ok
+test_reopen_in_fresh_process (test_rag04.IndependentInstanceTests.test_reopen_in_fresh_process) ... ok
+test_sync_change_reflected_and_other_instance_untouched (test_rag04.IndependentInstanceTests.test_sync_change_reflected_and_other_instance_untouched) ... ok
+test_documented_query_set_finds_expected_sources (test_rag04.SemanticRelevanceTests.test_documented_query_set_finds_expected_sources) ... ok
+test_retrieval_uses_real_model_and_same_embedding_space (test_rag04.SemanticRelevanceTests.test_retrieval_uses_real_model_and_same_embedding_space) ... ok
+test_json_contract_via_cli (test_rag04.StructuredResultTests.test_json_contract_via_cli) ... ok
+test_page_metadata_preserved_and_not_fabricated (test_rag04.StructuredResultTests.test_page_metadata_preserved_and_not_fabricated) ... ok
+test_result_contract (test_rag04.StructuredResultTests.test_result_contract) ... ok
+test_text_identical_to_stored_chunks (test_rag04.StructuredResultTests.test_text_identical_to_stored_chunks) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 17.764s
+
+OK
+=== RAG-03 regression suite ===
+test_editing_files_alone_never_mutates (test_rag03.CliAndManualTriggerTests.test_editing_files_alone_never_mutates) ... ok
+test_full_lifecycle_exit_codes_and_summaries (test_rag03.CliAndManualTriggerTests.test_full_lifecycle_exit_codes_and_summaries) ... ok
+test_lock_conflict_exit_code_via_cli (test_rag03.CliAndManualTriggerTests.test_lock_conflict_exit_code_via_cli) ... ok
+test_rebuild_from_current_corpus (test_rag03.CliAndManualTriggerTests.test_rebuild_from_current_corpus) ... ok
+test_state_reopenable_in_fresh_process_after_sync (test_rag03.CliAndManualTriggerTests.test_state_reopenable_in_fresh_process_after_sync) ... ok
+test_status_is_readonly (test_rag03.CliAndManualTriggerTests.test_status_is_readonly) ... ok
+test_status_on_uninitialized_bundle (test_rag03.CliAndManualTriggerTests.test_status_on_uninitialized_bundle) ... ok
+test_failed_rebuild_protects_existing_state (test_rag03.FailurePreservationTests.test_failed_rebuild_protects_existing_state) ... ok
+test_overlapping_maintenance_blocked_and_instances_isolated (test_rag03.FailurePreservationTests.test_overlapping_maintenance_blocked_and_instances_isolated) ... ok
+test_stale_lock_is_broken_with_clear_behaviour (test_rag03.FailurePreservationTests.test_stale_lock_is_broken_with_clear_behaviour) ... ok
+test_sync_failure_after_partial_writes_rolls_back (test_rag03.FailurePreservationTests.test_sync_failure_after_partial_writes_rolls_back) ... ok
+test_sync_failure_restores_original_embeddings (test_rag03.FailurePreservationTests.test_sync_failure_restores_original_embeddings) ... ok
+test_sync_on_uninitialized_or_inconsistent_state (test_rag03.FailurePreservationTests.test_sync_on_uninitialized_or_inconsistent_state) ... ok
+test_add_modify_delete_and_skip (test_rag03.IncrementalSyncTests.test_add_modify_delete_and_skip) ... ok
+test_hash_change_detection_ignores_timestamps (test_rag03.IncrementalSyncTests.test_hash_change_detection_ignores_timestamps) ... ok
+test_chunking_change_reindexes_all_documents (test_rag03.NoopAndCompatibilityTests.test_chunking_change_reindexes_all_documents) ... ok
+test_embedding_identity_change_requires_rebuild (test_rag03.NoopAndCompatibilityTests.test_embedding_identity_change_requires_rebuild) ... ok
+test_noop_sync_regenerates_nothing (test_rag03.NoopAndCompatibilityTests.test_noop_sync_regenerates_nothing) ... ok
+test_retrieval_only_change_never_reembeds (test_rag03.NoopAndCompatibilityTests.test_retrieval_only_change_never_reembeds) ... ok
+test_unsupported_embedding_selector_rejected (test_rag03.NoopAndCompatibilityTests.test_unsupported_embedding_selector_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 32.743s
+
+OK
+=== RAG-02 regression suite ===
+test_build_success_output_and_exit_code (test_rag02.CliTests.test_build_success_output_and_exit_code) ... ok
+test_version_and_usage (test_rag02.CliTests.test_version_and_usage) ... ok
+test_config_overrides_applied (test_rag02.ConfigurationTests.test_config_overrides_applied) ... ok
+test_folder_only_bundle_uses_defaults (test_rag02.ConfigurationTests.test_folder_only_bundle_uses_defaults) ... ok
+test_invalid_configs_rejected_before_writing_state (test_rag02.ConfigurationTests.test_invalid_configs_rejected_before_writing_state) ... ok
+test_relative_paths_resolve_against_bundle_not_cwd (test_rag02.ConfigurationTests.test_relative_paths_resolve_against_bundle_not_cwd) ... ok
+test_content_hashes_match_files (test_rag02.ManifestConsistencyTests.test_content_hashes_match_files) ... ok
+test_effective_indexing_configuration_recorded (test_rag02.ManifestConsistencyTests.test_effective_indexing_configuration_recorded) ... ok
+test_failing_document_leaves_no_state (test_rag02.ManifestConsistencyTests.test_failing_document_leaves_no_state) ... ok
+test_manifest_and_index_chunk_ids_identical (test_rag02.ManifestConsistencyTests.test_manifest_and_index_chunk_ids_identical) ... ok
+test_manifest_persists_across_process (test_rag02.ManifestConsistencyTests.test_manifest_persists_across_process) ... ok
+test_midwrite_failure_cleans_up (test_rag02.ManifestConsistencyTests.test_midwrite_failure_cleans_up) ... ok
+test_missing_documents_directory_clear_error (test_rag02.ManifestConsistencyTests.test_missing_documents_directory_clear_error) ... ok
+test_repeated_build_refuses_without_touching_state (test_rag02.ManifestConsistencyTests.test_repeated_build_refuses_without_touching_state) ... ok
+test_all_formats_indexed_with_meaningful_content (test_rag02.MixedFormatBuildTests.test_all_formats_indexed_with_meaningful_content) ... ok
+test_pdf_page_metadata_preserved_and_correct (test_rag02.MixedFormatBuildTests.test_pdf_page_metadata_preserved_and_correct) ... ok
+test_same_basename_different_directories_distinct_identity (test_rag02.MixedFormatBuildTests.test_same_basename_different_directories_distinct_identity) ... ok
+test_two_bundles_independent_state (test_rag02.MixedFormatBuildTests.test_two_bundles_independent_state) ... ok
+test_unsupported_file_reported_not_indexed (test_rag02.MixedFormatBuildTests.test_unsupported_file_reported_not_indexed) ... ok
+test_batched_inserts (test_rag02.RealIngestionTests.test_batched_inserts) ... ok
+test_chunk_metadata_complete (test_rag02.RealIngestionTests.test_chunk_metadata_complete) ... ok
+test_configured_chunk_size_respected (test_rag02.RealIngestionTests.test_configured_chunk_size_respected) ... ok
+test_direct_chroma_query_known_content (test_rag02.RealIngestionTests.test_direct_chroma_query_known_content) ... ok
+test_real_miniLM_embeddings (test_rag02.RealIngestionTests.test_real_miniLM_embeddings) ... ok
+test_reopen_in_fresh_process_without_reingestion (test_rag02.RealIngestionTests.test_reopen_in_fresh_process_without_reingestion) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 34.348s
+
+OK
+
+=== RAG-01 environment smoke ===
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: implementation/.venv
+Checked 118 packages in 2ms
+All installed packages are compatible

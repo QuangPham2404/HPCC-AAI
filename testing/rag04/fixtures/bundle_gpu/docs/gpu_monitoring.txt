@@ -1,0 +1,23 @@
+GPU Monitoring Guide
+====================
+
+Checking accelerator utilization
+--------------------------------
+
+The command "nvtop" shows a live view of GPU utilization, memory use and
+temperature for every accelerator assigned to your job. Run it inside an
+interactive session on a GPU node; it is not available on the login hosts.
+
+Batch-friendly accounting
+-------------------------
+
+For finished jobs, "sacct -j <jobid> -o JobID,AllocTRES,Elapsed,MaxRSS"
+reports the allocated GPU devices and the elapsed accelerator time. The
+scheduler records one TRES entry of type "gres/gpu" per requested device.
+
+Spotting idle allocations
+------------------------
+
+A job that holds GPUs with near-zero utilization over several samples wastes
+allocation. Inspect utilization samples with "gpu-stat --job <jobid>", and
+release unused accelerators by cancelling surplus array tasks early.

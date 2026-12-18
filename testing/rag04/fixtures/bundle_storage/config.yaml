@@ -1,0 +1,6 @@
+name: stratus-storage
+
+retrieval:
+  strategy: semantic
+  top_k: 3
+  distance_threshold: null

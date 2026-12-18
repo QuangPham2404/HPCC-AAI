@@ -3,20 +3,23 @@
 Commands (RAG-DESIGN.md §9.2): build initializes an instance's knowledge
 state from its bundle; sync incrementally reconciles it with the current
 documents; rebuild regenerates it from scratch (recovery and incompatible
-changes); status reports maintenance state read-only. search (RAG-04) and
-serve (RAG-05) follow with their tasks.
+changes); status reports maintenance state read-only; search runs a
+read-only semantic retrieval (the local test harness for the RAG-04
+pipeline; serve follows with remote MCP exposure in RAG-05).
 
 Exit codes: 0 success; 1 operational failure (including maintenance-lock
-conflicts); 2 invalid configuration, usage or input errors.
+conflicts and retrieval state errors); 2 invalid configuration, usage or
+input errors (including invalid queries).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from . import __version__
-from .errors import ConfigError, HaaiRagError
+from .errors import ConfigError, HaaiRagError, InvalidQueryError
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -60,6 +63,18 @@ def _build_parser() -> argparse.ArgumentParser:
         "status", help="report maintenance state (read-only)"
     )
     add_bundle(status_parser, "knowledge bundle directory to inspect")
+
+    search_parser = subparsers.add_parser(
+        "search",
+        help="run a semantic search against an instance's knowledge base (read-only)",
+    )
+    add_bundle(search_parser, "knowledge bundle directory to search")
+    search_parser.add_argument("query", metavar="QUERY", help="the search query text")
+    search_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print the structured result contract as JSON",
+    )
 
     return parser
 
@@ -186,6 +201,36 @@ def main(argv: list[str] | None = None) -> int:
 
             _print_status(status(args.bundle))
             return 0
+        if args.command == "search":
+            from .retrieve import Retriever
+
+            retriever = Retriever(args.bundle)
+            response = retriever.search(args.query)
+            if args.json:
+                print(json.dumps(response.to_dict(), indent=2))
+                return 0
+            config = retriever.config
+            print(
+                f"searched bundle {config.bundle_dir} "
+                f"(top_k={config.top_k}, "
+                f"distance_threshold={config.distance_threshold})"
+            )
+            if not response.results:
+                print("  no results")
+            for position, result in enumerate(response.results, start=1):
+                page = f" p.{result.page}" if result.page is not None else ""
+                print(
+                    f"  {position}. [distance {result.distance:.4f}] "
+                    f"{result.source}{page} ({result.chunk_id})"
+                )
+                preview = result.text.replace("\n", " ")
+                if len(preview) > 100:
+                    preview = preview[:97] + "..."
+                print(f"     {preview}")
+            return 0
+    except InvalidQueryError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

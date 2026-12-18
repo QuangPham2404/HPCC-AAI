@@ -6,7 +6,7 @@ Authoritative documents remain [IDEA.md](../IDEA.md) (product concept), [PLAN.md
 
 ## haai-rag — RAG backend package
 
-`implementation/` holds the `haai-rag` Python package (source in `src/haai_rag/`): the reusable, cluster-agnostic RAG backend — bundle configuration, mixed-format document loading, chunking, embedding, persistent ChromaDB storage, the indexing manifest, maintenance operations and semantic retrieval. Deployment-specific data (document bundles, generated databases) never lives in this directory.
+`implementation/` holds the `haai-rag` Python package (source in `src/haai_rag/`): the reusable, cluster-agnostic RAG backend — bundle configuration, mixed-format document loading, chunking, embedding, persistent ChromaDB storage, the indexing manifest, manual maintenance operations and read-only semantic retrieval. Deployment-specific data (document bundles, generated databases) never lives in this directory.
 
 ### Environment (RAG-01 standard)
 
@@ -37,6 +37,7 @@ bash implementation/setup-env.sh
 bash testing/rag01/run_smoke.sh      # imports, APIs, versions, uv pip check
 bash testing/rag02/run_tests.sh      # RAG-02 suite (build/ingestion/manifest)
 bash testing/rag03/run_tests.sh      # RAG-03 suite (sync/rebuild/status) + RAG-02 regression
+bash testing/rag04/run_tests.sh      # RAG-04 suite (retrieval) + RAG-03/02 regressions
 ```
 
 `testing/rag01/smoke-job.sh` runs the smoke check as a bounded Slurm job (2 CPUs, 4 GiB, 10 min; submit from the repository root with `sbatch -A <project> testing/rag01/smoke-job.sh`).
@@ -99,6 +100,38 @@ implementation/.venv/bin/haai-rag status --bundle /path/to/my-cluster-rag
 | `sync` | Incrementally reconcile database and manifest with the current documents: insert new, replace modified (detected by SHA-256 content hash, independent of timestamps), remove deleted, skip unchanged (their chunk IDs and stored embeddings are preserved — no re-embedding). No-op when nothing changed. |
 | `rebuild` | Regenerate the whole index from the current documents into a staging directory and swap it in only on success. Recovery path for corrupted state and for embedding-model changes (embedding spaces are never mixed). |
 | `status` | Read-only report: state, document/chunk counts, manifest↔index consistency, pending changes, configuration compatibility, retrieval settings, lock state. Never mutates, never instantiates the embedding function (no model downloads). |
+| `search` | Read-only semantic retrieval (the local test entry for the RAG-04 pipeline): embeds the query with the same default MiniLM space used at ingestion and returns the nearest stored chunks. `--json` prints the structured result contract. |
+
+### Semantic retrieval interface (RAG-04)
+
+```python
+from haai_rag.retrieve import Retriever
+
+retriever = Retriever("/path/to/my-cluster-rag")   # binds the instance (admin context)
+response = retriever.search("how do I request GPUs?")  # query-only callable
+for result in response.results:
+    print(result.text, result.source, result.chunk_id, result.distance, result.page)
+```
+
+Structured result contract (`SearchResponse.to_dict()`, stable for the future `retrieve_docs(query)` MCP wrapper):
+
+```json
+{
+  "query": "how do I request GPUs?",
+  "results": [
+    {"text": "…original chunk text…", "source": "docs/gpu_guide.pdf",
+     "chunk_id": "docs/gpu_guide.pdf::00000", "distance": 0.71, "page": 0}
+  ]
+}
+```
+
+- `text` is the original stored chunk, byte-identical to the index; `page` is the loader-provided location (PDF pages, 0-based) and `null` when the format provides none — never fabricated.
+- `distance` is ChromaDB's squared-L2 distance (`l2` space, the default). Smaller means more similar; it is not a calibrated relevance probability.
+- `retrieval.top_k` (default 5) limits the number of results; `retrieval.distance_threshold` (default `null` = disabled) keeps only chunks with `distance <= threshold`.
+- Errors: `InvalidQueryError` (empty/whitespace query), `StateError` (not initialized, missing storage, or embedding-incompatible state — search never auto-initializes or rebuilds), `StoreError`/`RetrievalError` (backend failures). All derive from `HaaiRagError`.
+- Search performs no ingestion or mutation: the persisted chunk IDs, embeddings and manifest are byte-identical before and after any number of searches (backend-internal bookkeeping aside).
+
+RAG-05 initializes the instance with `Retriever(bundle_dir)` and wraps `retriever.search(query)` — retrieval itself needs no reimplementation.
 
 Compatibility rules (RAG-DESIGN.md §5.2): changing `ingestion.chunking.*` makes `sync` reindex all documents; a different embedding model in persisted state versus configuration is rejected with an explicit rebuild requirement; retrieval-only settings (`retrieval.*`) never trigger re-embedding.
 
@@ -134,6 +167,7 @@ implementation/src/haai_rag/
   manifest.py     # indexing manifest (hashes, chunk IDs, effective config)
   ingest.py       # discovery, load/chunk helpers and the build operation
   maintenance.py  # sync, rebuild and status operations
+  retrieve.py     # read-only semantic retrieval pipeline (RAG-04)
   locks.py        # per-instance maintenance lock (RAG-05 coordination boundary)
   cli.py          # haai-rag command-line interface
   errors.py       # typed error hierarchy

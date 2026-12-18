@@ -1,0 +1,23 @@
+Stratus Backup Policy
+=====================
+
+What is protected
+-----------------
+
+Home directories are protected by hourly snapshots kept for seven days and
+daily snapshots kept for thirty days. Users restore previous file versions
+themselves through the ".snapshots" directory, which appears inside every
+home folder.
+
+Project spaces are replicated synchronously to the secondary storage system
+in the second machine room. Replication protects against hardware failure
+but is not a point-in-time backup: accidental deletion propagates
+immediately.
+
+What is not protected
+---------------------
+
+Scratch filesystems have no snapshots and no replication. Anything stored
+only on scratch must be copied to project space or an external system before
+the purge window expires. Exported data on tape archives is retained for the
+length of the project plus one year.
