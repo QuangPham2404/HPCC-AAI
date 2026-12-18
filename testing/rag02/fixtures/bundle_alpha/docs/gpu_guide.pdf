@@ -1,0 +1,73 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 365 >>
+stream
+BT
+/F1 11 Tf
+72 720 Td
+14 TL
+(Cirrus GPU Guide \(page 1\)) Tj
+T*
+() Tj
+T*
+(The Cirrus cluster provides twelve GPU nodes with four accelerators each.) Tj
+T*
+(To request GPU resources in a batch job, add --gres=gpu:2 to sbatch.) Tj
+T*
+(GPU jobs must set a walltime with -t, for example -t 02:00:00.) Tj
+T*
+(Each GPU node offers 256 gigabytes of host memory.) Tj
+T*
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 291 >>
+stream
+BT
+/F1 11 Tf
+72 720 Td
+14 TL
+(Cirrus GPU Guide \(page 2\)) Tj
+T*
+() Tj
+T*
+(GPU accounting is recorded per accelerator-hour.) Tj
+T*
+(Use sacct -o JobID,AllocTRES,Elapsed to inspect GPU usage of finished jobs.) Tj
+T*
+(Applications must be built with the matching CUDA toolkit module.) Tj
+T*
+ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000191 00000 n 
+0000000317 00000 n 
+0000000733 00000 n 
+0000000859 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1201
+%%EOF

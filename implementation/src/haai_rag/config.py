@@ -1,0 +1,280 @@
+"""Unified per-instance configuration for HAAI RAG.
+
+Each knowledge bundle uses one optional, administrator-owned ``config.yaml``
+(RAG-DESIGN.md §9.1). A document-only bundle works without a configuration
+file; unspecified settings inherit infrastructure defaults. Relative paths in
+the configuration resolve against the bundle directory, never the caller's
+working directory.
+
+Only the approved baseline selections are supported; unsupported selectors are
+rejected with clear errors instead of silently falling back.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .errors import ConfigError
+
+SUPPORTED_FORMATS: tuple[str, ...] = ("txt", "md", "rst", "pdf", "docx")
+CHUNKING_STRATEGIES: tuple[str, ...] = ("recursive_character",)
+EMBEDDING_MODELS: tuple[str, ...] = ("default_minilm",)
+STORAGE_BACKENDS: tuple[str, ...] = ("chromadb",)
+RETRIEVAL_STRATEGIES: tuple[str, ...] = ("semantic",)
+
+CONFIG_FILENAME = "config.yaml"
+MANIFEST_FILENAME = "manifest.json"
+
+_DEFAULT_DOCUMENTS_DIRECTORY = "docs"
+_DEFAULT_STORAGE_DIRECTORY = "chroma_data"
+_DEFAULT_FORMATS: tuple[str, ...] = SUPPORTED_FORMATS
+_DEFAULT_CHUNK_STRATEGY = "recursive_character"
+_DEFAULT_CHUNK_SIZE = 1000
+_DEFAULT_CHUNK_OVERLAP = 200
+_DEFAULT_EMBEDDING_MODEL = "default_minilm"
+_DEFAULT_BATCH_SIZE = 200
+_DEFAULT_STORAGE_BACKEND = "chromadb"
+_DEFAULT_RETRIEVAL_STRATEGY = "semantic"
+_DEFAULT_TOP_K = 5
+_DEFAULT_DISTANCE_THRESHOLD: float | None = None
+
+_TOP_LEVEL_KEYS = {"name", "documents", "storage", "ingestion", "retrieval"}
+_DOCUMENTS_KEYS = {"directory", "formats"}
+_STORAGE_KEYS = {"directory", "backend"}
+_INGESTION_KEYS = {"chunking", "embedding", "batch_size"}
+_CHUNKING_KEYS = {"strategy", "size", "overlap"}
+_EMBEDDING_KEYS = {"model"}
+_RETRIEVAL_KEYS = {"strategy", "top_k", "distance_threshold"}
+
+
+@dataclass(frozen=True)
+class Config:
+    """Fully resolved, validated configuration for one RAG instance."""
+
+    bundle_dir: Path
+    config_path: Path | None
+    name: str
+    documents_directory: Path
+    formats: tuple[str, ...]
+    storage_directory: Path
+    storage_backend: str
+    chunking_strategy: str
+    chunk_size: int
+    chunk_overlap: int
+    embedding_model: str
+    batch_size: int
+    retrieval_strategy: str
+    top_k: int
+    distance_threshold: float | None
+
+    @property
+    def manifest_path(self) -> Path:
+        return self.bundle_dir / MANIFEST_FILENAME
+
+    def retrieval_settings(self) -> dict[str, Any]:
+        return {
+            "strategy": self.retrieval_strategy,
+            "top_k": self.top_k,
+            "distance_threshold": self.distance_threshold,
+        }
+
+
+def _reject_unknown(mapping: dict[str, Any], allowed: set[str], where: str) -> None:
+    unknown = sorted(set(mapping) - allowed)
+    if unknown:
+        raise ConfigError(
+            f"unknown {where} key(s) {unknown}; allowed keys: {sorted(allowed)}"
+        )
+
+
+def _section(data: dict[str, Any], key: str) -> dict[str, Any]:
+    value = data.get(key, {})
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise ConfigError(f"'{key}' must be a mapping, got {type(value).__name__}")
+    return value
+
+
+def _positive_int(value: Any, key: str, minimum: int = 1) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"'{key}' must be an integer, got {value!r}")
+    if value < minimum:
+        raise ConfigError(f"'{key}' must be >= {minimum}, got {value}")
+    return value
+
+
+def _selector(value: Any, key: str, allowed: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or value not in allowed:
+        raise ConfigError(
+            f"unsupported {key} {value!r}; supported values: {list(allowed)}"
+        )
+    return value
+
+
+def _relative_path(value: Any, key: str, bundle_dir: Path) -> Path:
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"'{key}' must be a non-empty string, got {value!r}")
+    path = Path(value)
+    if not path.is_absolute():
+        path = bundle_dir / path
+    return path
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = yaml.safe_load(handle)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"invalid YAML in {path}: {exc}") from exc
+    except OSError as exc:
+        raise ConfigError(f"cannot read configuration file {path}: {exc}") from exc
+    if data is None:
+        return {}
+    if not isinstance(data, dict):
+        raise ConfigError(
+            f"configuration file {path} must contain a YAML mapping, "
+            f"got {type(data).__name__}"
+        )
+    return data
+
+
+def load_config(bundle_dir: str | Path) -> Config:
+    """Load, validate and fully resolve the configuration of one bundle.
+
+    ``bundle_dir`` is the knowledge bundle root (documents plus optional
+    ``config.yaml`` plus generated state). Validation covers types, ranges and
+    supported selector values; path existence is checked by the operations
+    that need it, not here.
+    """
+
+    bundle = Path(bundle_dir)
+    if not bundle.exists():
+        raise ConfigError(f"bundle directory not found: {bundle}")
+    if not bundle.is_dir():
+        raise ConfigError(f"bundle path is not a directory: {bundle}")
+    bundle = bundle.resolve()
+
+    config_path = bundle / CONFIG_FILENAME
+    data: dict[str, Any] = {}
+    if config_path.exists():
+        data = _load_yaml(config_path)
+    _reject_unknown(data, _TOP_LEVEL_KEYS, "top-level")
+
+    name = data.get("name")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise ConfigError(f"'name' must be a non-empty string, got {name!r}")
+    name = name if name else bundle.name
+
+    documents = _section(data, "documents")
+    _reject_unknown(documents, _DOCUMENTS_KEYS, "'documents'")
+    documents_directory = _relative_path(
+        documents.get("directory", _DEFAULT_DOCUMENTS_DIRECTORY),
+        "documents.directory",
+        bundle,
+    )
+    formats_value = documents.get("formats", list(_DEFAULT_FORMATS))
+    if not isinstance(formats_value, list) or not formats_value:
+        raise ConfigError(
+            f"'documents.formats' must be a non-empty list, got {formats_value!r}"
+        )
+    for item in formats_value:
+        if not isinstance(item, str):
+            raise ConfigError(f"'documents.formats' entries must be strings, got {item!r}")
+        if item not in SUPPORTED_FORMATS:
+            raise ConfigError(
+                f"unsupported document format {item!r}; supported formats: "
+                f"{list(SUPPORTED_FORMATS)}"
+            )
+    if len(set(formats_value)) != len(formats_value):
+        raise ConfigError(f"'documents.formats' contains duplicates: {formats_value!r}")
+    formats = tuple(formats_value)
+
+    storage = _section(data, "storage")
+    _reject_unknown(storage, _STORAGE_KEYS, "'storage'")
+    storage_directory = _relative_path(
+        storage.get("directory", _DEFAULT_STORAGE_DIRECTORY),
+        "storage.directory",
+        bundle,
+    )
+    storage_backend = _selector(
+        storage.get("backend", _DEFAULT_STORAGE_BACKEND),
+        "storage.backend",
+        STORAGE_BACKENDS,
+    )
+
+    ingestion = _section(data, "ingestion")
+    _reject_unknown(ingestion, _INGESTION_KEYS, "'ingestion'")
+    chunking = _section(ingestion, "chunking")
+    _reject_unknown(chunking, _CHUNKING_KEYS, "'ingestion.chunking'")
+    chunking_strategy = _selector(
+        chunking.get("strategy", _DEFAULT_CHUNK_STRATEGY),
+        "ingestion.chunking.strategy",
+        CHUNKING_STRATEGIES,
+    )
+    chunk_size = _positive_int(
+        chunking.get("size", _DEFAULT_CHUNK_SIZE), "ingestion.chunking.size"
+    )
+    chunk_overlap = _positive_int(
+        chunking.get("overlap", _DEFAULT_CHUNK_OVERLAP),
+        "ingestion.chunking.overlap",
+        minimum=0,
+    )
+    if chunk_overlap >= chunk_size:
+        raise ConfigError(
+            f"'ingestion.chunking.overlap' ({chunk_overlap}) must be smaller than "
+            f"'ingestion.chunking.size' ({chunk_size})"
+        )
+    embedding = _section(ingestion, "embedding")
+    _reject_unknown(embedding, _EMBEDDING_KEYS, "'ingestion.embedding'")
+    embedding_model = _selector(
+        embedding.get("model", _DEFAULT_EMBEDDING_MODEL),
+        "ingestion.embedding.model",
+        EMBEDDING_MODELS,
+    )
+    batch_size = _positive_int(
+        ingestion.get("batch_size", _DEFAULT_BATCH_SIZE), "ingestion.batch_size"
+    )
+
+    retrieval = _section(data, "retrieval")
+    _reject_unknown(retrieval, _RETRIEVAL_KEYS, "'retrieval'")
+    retrieval_strategy = _selector(
+        retrieval.get("strategy", _DEFAULT_RETRIEVAL_STRATEGY),
+        "retrieval.strategy",
+        RETRIEVAL_STRATEGIES,
+    )
+    top_k = _positive_int(retrieval.get("top_k", _DEFAULT_TOP_K), "retrieval.top_k")
+    threshold = retrieval.get("distance_threshold", _DEFAULT_DISTANCE_THRESHOLD)
+    if threshold is not None:
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)):
+            raise ConfigError(
+                f"'retrieval.distance_threshold' must be a number or null, "
+                f"got {threshold!r}"
+            )
+        if threshold <= 0:
+            raise ConfigError(
+                f"'retrieval.distance_threshold' must be > 0 or null, got {threshold}"
+            )
+        threshold = float(threshold)
+
+    return Config(
+        bundle_dir=bundle,
+        config_path=config_path if config_path.exists() else None,
+        name=name,
+        documents_directory=documents_directory,
+        formats=formats,
+        storage_directory=storage_directory,
+        storage_backend=storage_backend,
+        chunking_strategy=chunking_strategy,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        embedding_model=embedding_model,
+        batch_size=batch_size,
+        retrieval_strategy=retrieval_strategy,
+        top_k=top_k,
+        distance_threshold=threshold,
+    )

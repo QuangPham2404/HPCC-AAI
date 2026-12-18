@@ -1,0 +1,30 @@
+Cirrus Getting Started
+======================
+
+The Cirrus cluster is a general-purpose HPC system operated as a shared
+facility for all registered projects. This file describes how to reach the
+system and prepare your first job.
+
+Connecting to the system
+------------------------
+Connect with SSH to the login service:
+
+    ssh username@cirrus-login.example.org
+
+Two-factor authentication is required for every login. The login nodes are
+intended for compiling code, preparing data and submitting jobs. Do not run
+compute-intensive work on the login nodes; the scheduler will reject long
+processes and administrators may terminate them.
+
+Software environment
+--------------------
+Cirrus uses environment modules (Lmod). List available software with
+"module avail" and load a compiler with "module load gcc/13.2". Loaded
+modules only affect your current shell session, so put the module load
+commands you need at the top of your job scripts.
+
+Your first job
+--------------
+Copy one of the example scripts from /shared/examples, adjust the requested
+time and memory, then submit it with sbatch myjob.sh. Monitor the queue with
+squeue --me and inspect finished jobs with sacct.

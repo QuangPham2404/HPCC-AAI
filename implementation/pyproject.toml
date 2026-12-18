@@ -1,11 +1,30 @@
 [project]
-name = "haai-rag-environment"
+name = "haai-rag"
 version = "0.1.0"
-description = "HAAI RAG PoC 1 baseline dependency environment"
+description = "HAAI RAG PoC 1 backend: bundle ingestion, persistent storage, manual maintenance and semantic retrieval"
 requires-python = ">=3.12"
 dependencies = [
     "chromadb==1.5.5",
+    "docutils==0.23.2",
+    "docx2txt==0.10",
     "langchain-community==0.4.1",
     "langchain-text-splitters>=1.0",
+    "markdown==3.11.4",
     "mcp>=1,<2",
+    "pypdf==7.4.1",
+    "pyyaml==6.0.5",
+    # chromadb 1.5.5's built-in MiniLM embedding function requires the
+    # pre-1.0 tokenizers API (Tokenizer.enable_truncation); constrain it so
+    # the default embedding backend stays usable.
+    "tokenizers<1",
 ]
+
+[project.scripts]
+haai-rag = "haai_rag.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/haai_rag"]

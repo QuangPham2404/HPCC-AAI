@@ -1,0 +1,22 @@
+name: alpha-overrides
+
+documents:
+  directory: ./sources
+  formats: [txt, md]
+
+storage:
+  directory: ./vector_store
+
+ingestion:
+  chunking:
+    strategy: recursive_character
+    size: 300
+    overlap: 30
+  embedding:
+    model: default_minilm
+  batch_size: 2
+
+retrieval:
+  strategy: semantic
+  top_k: 3
+  distance_threshold: null

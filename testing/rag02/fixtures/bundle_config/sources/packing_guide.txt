@@ -1,0 +1,15 @@
+Packing Guide
+
+This document exists to exercise small chunk sizes and insert batching. It
+describes how to pack tasks efficiently and is intentionally longer than one
+small chunk so that the configured chunk size of three hundred characters
+produces several pieces with the configured overlap of thirty characters.
+
+Batch inserts are performed in bounded groups. When the batch size is set to
+two, chunks enter the store in pairs. The resulting database must contain
+exactly the same chunks regardless of the batch size used, because batching
+only affects how inserts are grouped, never the chunk boundaries themselves.
+
+The quick brown fox tests deterministic chunking. The lazy dog confirms that
+overlap is carried between adjacent chunks so sentences split across a
+boundary remain recoverable in search results.

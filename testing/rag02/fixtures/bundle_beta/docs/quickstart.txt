@@ -1,0 +1,12 @@
+Borealis Quick Start
+====================
+
+The Borealis system is a compact compute cluster for teaching and small
+research projects. It has 32 CPU nodes and no accelerators.
+
+Log in with "ssh username@borealis.example.org". Your login shell is bash and
+your home directory is backed up weekly.
+
+Compile serial and OpenMP programs with the gcc module. MPI programs should
+be built with the openmpi module. Submit everything through the short queue,
+which has a four-hour limit per job.

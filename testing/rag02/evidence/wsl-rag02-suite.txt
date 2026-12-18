@@ -1,0 +1,62 @@
+=== HAAI RAG-02 local verification (WSL) ===
+date: 2026-12-18T03:27:32Z
+host: Linux 6.6.87.2-microsoft-standard-WSL2 x86_64
+
+=== git commit ===
+00d33719412bbc77ad8fd7fad37bcb63f1596b28
+ M implementation/README.md
+ M implementation/pyproject.toml
+ M implementation/uv.lock
+?? implementation/src/
+?? testing/rag02/
+?? testing/rag04/
+
+=== RAG-01 environment smoke (rerun after dependency changes) ===
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: implementation/.venv
+Checked 118 packages in 1ms
+All installed packages are compatible
+
+=== RAG-02 suite ===
+test_build_success_output_and_exit_code (test_rag02.CliTests.test_build_success_output_and_exit_code) ... ok
+test_version_and_usage (test_rag02.CliTests.test_version_and_usage) ... ok
+test_config_overrides_applied (test_rag02.ConfigurationTests.test_config_overrides_applied) ... ok
+test_folder_only_bundle_uses_defaults (test_rag02.ConfigurationTests.test_folder_only_bundle_uses_defaults) ... ok
+test_invalid_configs_rejected_before_writing_state (test_rag02.ConfigurationTests.test_invalid_configs_rejected_before_writing_state) ... ok
+test_relative_paths_resolve_against_bundle_not_cwd (test_rag02.ConfigurationTests.test_relative_paths_resolve_against_bundle_not_cwd) ... ok
+/home/stvnpham/HPCC/HAAI/HPCC-AAI/implementation/src/haai_rag/loaders.py:123: PendingDeprecationWarning: Argument "writer_name" will be removed in Docutils 2.0.  Specify writer name in the "writer" argument.
+  rendered = publish_string(
+test_content_hashes_match_files (test_rag02.ManifestConsistencyTests.test_content_hashes_match_files) ... ok
+test_effective_indexing_configuration_recorded (test_rag02.ManifestConsistencyTests.test_effective_indexing_configuration_recorded) ... ok
+test_failing_document_leaves_no_state (test_rag02.ManifestConsistencyTests.test_failing_document_leaves_no_state) ... /home/stvnpham/HPCC/HAAI/HPCC-AAI/implementation/src/haai_rag/loaders.py:123: PendingDeprecationWarning: Argument "writer_name" will be removed in Docutils 2.0.  Specify writer name in the "writer" argument.
+  rendered = publish_string(
+ok
+test_manifest_and_index_chunk_ids_identical (test_rag02.ManifestConsistencyTests.test_manifest_and_index_chunk_ids_identical) ... ok
+test_manifest_persists_across_process (test_rag02.ManifestConsistencyTests.test_manifest_persists_across_process) ... ok
+test_midwrite_failure_cleans_up (test_rag02.ManifestConsistencyTests.test_midwrite_failure_cleans_up) ... /home/stvnpham/HPCC/HAAI/HPCC-AAI/implementation/src/haai_rag/loaders.py:123: PendingDeprecationWarning: Argument "writer_name" will be removed in Docutils 2.0.  Specify writer name in the "writer" argument.
+  rendered = publish_string(
+ok
+test_missing_documents_directory_clear_error (test_rag02.ManifestConsistencyTests.test_missing_documents_directory_clear_error) ... ok
+test_repeated_build_refuses_without_touching_state (test_rag02.ManifestConsistencyTests.test_repeated_build_refuses_without_touching_state) ... ok
+/home/stvnpham/HPCC/HAAI/HPCC-AAI/implementation/src/haai_rag/loaders.py:123: PendingDeprecationWarning: Argument "writer_name" will be removed in Docutils 2.0.  Specify writer name in the "writer" argument.
+  rendered = publish_string(
+test_all_formats_indexed_with_meaningful_content (test_rag02.MixedFormatBuildTests.test_all_formats_indexed_with_meaningful_content) ... ok
+test_pdf_page_metadata_preserved_and_correct (test_rag02.MixedFormatBuildTests.test_pdf_page_metadata_preserved_and_correct) ... ok
+test_same_basename_different_directories_distinct_identity (test_rag02.MixedFormatBuildTests.test_same_basename_different_directories_distinct_identity) ... ok
+test_two_bundles_independent_state (test_rag02.MixedFormatBuildTests.test_two_bundles_independent_state) ... ok
+test_unsupported_file_reported_not_indexed (test_rag02.MixedFormatBuildTests.test_unsupported_file_reported_not_indexed) ... ok
+/home/stvnpham/HPCC/HAAI/HPCC-AAI/implementation/src/haai_rag/loaders.py:123: PendingDeprecationWarning: Argument "writer_name" will be removed in Docutils 2.0.  Specify writer name in the "writer" argument.
+  rendered = publish_string(
+test_batched_inserts (test_rag02.RealIngestionTests.test_batched_inserts) ... ok
+test_chunk_metadata_complete (test_rag02.RealIngestionTests.test_chunk_metadata_complete) ... ok
+test_configured_chunk_size_respected (test_rag02.RealIngestionTests.test_configured_chunk_size_respected) ... ok
+test_direct_chroma_query_known_content (test_rag02.RealIngestionTests.test_direct_chroma_query_known_content) ... ok
+test_real_miniLM_embeddings (test_rag02.RealIngestionTests.test_real_miniLM_embeddings) ... ok
+test_reopen_in_fresh_process_without_reingestion (test_rag02.RealIngestionTests.test_reopen_in_fresh_process_without_reingestion) ... ok
+
+----------------------------------------------------------------------
+Ran 25 tests in 38.457s
+
+OK
+
+=== suite exit: OK if 'OK' above ===
