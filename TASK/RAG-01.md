@@ -68,15 +68,68 @@ Completion requires all applicable checks above to pass, including actual PRACE 
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment with the actual report when the task begins. Keep Section 1 unchanged.
-- Status: Not started / In progress / Blocked / Complete
-- Last updated:
-- Implementation summary and files changed (paths)
-- Candidate comparison, selected approach and rationale
-- Runtime/manager versions, dependency packages/versions and setup instructions
-- Verification: commands/tests, actual outcomes, evidence and acceptance criteria covered; identify failures or checks not run
-- GitHub branch, tested implementation commit SHA, PRACE state stamp and job evidence if applicable
-- Remaining work, limitations and blockers
-- Handover: next action and relevant setup notes
-- Project-lead acceptance: Pending / Accepted (only record Accepted after explicit confirmation)
-Update ../PROGRESS.md as well. -->
+- **Status:** Complete (agent-verified; project-lead acceptance pending)
+- **Last updated:** 18 December 2026
+
+### Implementation summary and files changed
+
+- `implementation/pyproject.toml` — direct dependency specification (the four baseline packages + `requires-python`).
+- `implementation/uv.lock` — full locked resolution (117 packages), generated and verified on WSL and PRACE.
+- `implementation/.python-version` — runtime declaration (3.12).
+- `implementation/setup-env.sh` — privilege-free bootstrap: installs uv if missing, installs the managed CPython 3.12, recreates `implementation/.venv` strictly from the lock (`uv sync --locked`).
+- `implementation/.gitignore` — excludes `.venv/`, `__pycache__/`, `*.pyc` from version control.
+- `implementation/README.md` — setup/recreate/verify/update instructions and host notes.
+- `testing/rag01/smoke_env.py` — environment smoke test (runtime info, direct-dep versions, splitter API, loader import, ChromaDB `PersistentClient`+heartbeat, MCP SDK `FastMCP`+protocol version; JSON output; no server, no ingestion, no model downloads).
+- `testing/rag01/run_smoke.sh` — runs the smoke test plus `uv pip check`.
+- `testing/rag01/smoke-job.sh` — same check as a bounded Slurm job (paths from `SLURM_SUBMIT_DIR`).
+- `testing/rag01/evidence/` — sanitized verification artifacts (probe comparison, WSL run, PRACE reproduce/smoke/job).
+
+### Candidate comparison, selection and rationale
+
+| | A — system Python 3.9.25 + venv + pip | B — uv + managed CPython 3.12 | Others |
+| --- | --- | --- | --- |
+| MCP SDK (`mcp`) | **No installable distribution** ("No matching distribution found") | 1.30.0, `FastMCP` API available | — |
+| LangChain line | forced to superseded 0.3.x (community 0.3.31, splitters 0.3.11); AMD pins (1.x/0.4.1) unattainable | community 0.4.1, splitters 1.2.0 (AMD pins) | — |
+| ChromaDB | 1.5.9 installs (51 s) | 1.5.5 (AMD pin) installs in 11 s cold | — |
+| Setup time (cold) | 78 s for a *partial, unusable* stack | ~15 s for the complete stack | — |
+| Footprint | 504M (partial) | 476M venv + 102M interpreter + cache | — |
+| Lockfile/reproducibility | none (pip 21.3.1, no lock) | `uv.lock`, `uv sync --locked` | — |
+
+**Selected: B.** The system 3.9 interpreter cannot run the approved design's baseline at all (the MCP SDK is a hard requirement), which by itself rules out A; B additionally reproduces the AMD reference pins and gives the lockfile the design's AC10 needs. Considered, not exercised: manual python-build-standalone + pip (same interpreter, no resolver/lock — strictly more manual work) and conda/miniforge (not preinstalled, heavier, no advantage for a Python-only baseline). Evidence: [prace-probe-candidates.txt](../testing/rag01/evidence/prace-probe-candidates.txt).
+
+### Selected runtime, manager and dependencies
+
+- Manager: **uv 0.14.0** on both hosts (official installer, `~/.local/bin`; no privileges).
+- Interpreter: **uv-managed CPython 3.12.16** on both hosts (`~/.local/share/uv/python/`), created natively per host; venv at `implementation/.venv` (never copied between hosts).
+- Direct dependencies and locked versions: `chromadb==1.5.5`, `langchain-community==0.4.1`, `langchain-text-splitters==1.2.0`, `mcp==1.30.0` (`>=1,<2` pinned deliberately: mcp 2.x renamed `FastMCP` to `MCPServer`, and the approved design specifies the FastMCP approach — revisit at RAG-05 if desired). Notable transitives: `langchain-core==1.9.5`, `onnxruntime` (ChromaDB default embedding backend). No speculative parsers (unstructured, PDF/DOCX tooling), no GPU libraries, no model weights, no agent harnesses.
+- Setup: `bash implementation/setup-env.sh`; verify: `bash testing/rag01/run_smoke.sh`; add/update: `uv lock --upgrade-package <name>` + `uv sync --locked` (full instructions in `implementation/README.md`).
+
+### Verification (all checks below actually executed)
+
+| Check | WSL | PRACE login pod | PRACE Slurm job |
+| --- | --- | --- | --- |
+| Fresh env from committed spec | PASS (13 s cold, 460M) | PASS (3 s warm, 459M) | — |
+| Smoke: runtime, versions, splitter, loader, ChromaDB, MCP SDK | PASS (all 6 ok) | PASS (all 6 ok) | PASS (all 6 ok, job 3119) |
+| Dependency consistency (`uv pip check`) | PASS (113 pkgs) | PASS | PASS |
+| No admin privileges / system changes | PASS | PASS | PASS |
+
+- Failures encountered and resolved: (1) `mcp` 2.3.0 resolved initially → `FastMCP` import error on PRACE; fixed by pinning `mcp>=1,<2` (1.30.0) in the specification. (2) First Slurm submission rejected (`--mem=4G` with 1 CPU exceeds the 2346 MiB/CPU limit) → resubmitted with `-c 2`. (3) Job 3118 failed exit 127: `sbatch` runs the script from a spool copy, so `BASH_SOURCE`-derived paths broke → fixed in commit 6559d26, job 3119 COMPLETED 0:0 (5 s, 157 MB peak).
+- Evidence files: [wsl-setup-and-smoke.txt](../testing/rag01/evidence/wsl-setup-and-smoke.txt), [prace-probe-candidates.txt](../testing/rag01/evidence/prace-probe-candidates.txt), [prace-reproduce-and-smoke.txt](../testing/rag01/evidence/prace-reproduce-and-smoke.txt).
+- Acceptance criteria: R01-AC1 ✔ (comparison table + probe evidence); R01-AC2 ✔ (identical manager/runtime/versions on both hosts, user-level only); R01-AC3 ✔ (minimal baseline installed, imports/APIs verified on both hosts); R01-AC4 ✔ (clean recreation from committed spec on both hosts; update procedure documented); R01-AC5 ✔ (GitHub-only changes; pushed-SHA sync with verified state stamp; selective sync; job evidence; no GitLab changes; no runtime artifacts committed); R01-AC6 ✔ (this report + PROGRESS.md + evidence committed). Not run: none for this task's scope. These verify the task-level criteria only; design AC1–AC10 remain unverified (this task supports AC10's reproducibility foundation).
+
+### GitHub branch, tested SHAs and PRACE state
+
+- Branch: `main` (as instructed). Tested implementation commits: **1550aaa** (environment spec; verified on WSL and PRACE) and **6559d26** (smoke-job path fix; re-synced and re-verified on PRACE including the Slurm job).
+- PRACE remote state stamp at final test: `6559d26d43066fd3c90852c39fd8f6c00c240d04` (matched the pushed SHA; clean tree).
+- Slurm evidence: job 3119 COMPLETED 0:0 (debug partition, 2 CPUs, 4G, ≤10 min); failed job 3118 retained as the recorded pre-fix run.
+
+### Remaining work, limitations and blockers
+
+- The `mcp>=1,<2` pin is an explicit API-compatibility constraint (design §7 names FastMCP); migrating to mcp 2.x (`MCPServer`) is a future design-level decision for RAG-05.
+- Cluster-policy facts recorded for future tasks: debug/cpu partitions enforce ~2346 MiB per CPU; `sbatch` scripts must resolve paths from `SLURM_SUBMIT_DIR`; all three GPU nodes were drained throughout this task (no GPU work was needed; check `sinfo` before GPU-dependent stages).
+- The environment lives in user-owned storage on PRACE (`~/haai-rag01-test`, plus uv interpreter/cache under `~/.local`); it is disposable and recreatable from the committed specification.
+
+### Handover
+
+- **Next action:** project-lead review/acceptance of RAG-01, then prepare RAG-02 (initial ingestion and storage) — RAG-02 agents recreate the environment with `bash implementation/setup-env.sh` and extend dependencies through `pyproject.toml` + `uv lock` as described in `implementation/README.md`.
+- **Project-lead acceptance:** Pending.

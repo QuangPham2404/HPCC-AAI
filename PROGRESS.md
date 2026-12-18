@@ -1,10 +1,10 @@
 # HAAI — Implementation Progress
 
-**Last updated:** 17 December 2026  
+**Last updated:** 18 December 2026  
 **Current workstream:** Layer 1 — RAG PoC 1  
-**Overall status:** Implementation preparation; no implementation task assigned yet.
+**Overall status:** RAG-01 (environment/dependencies) complete pending project-lead acceptance; RAG-02 not started.
 
-Approved architecture: [RAG-DESIGN.md](planning/design/RAG-DESIGN.md). Roadmap: [PLAN.md](PLAN.md). Agent workflow: [AGENTS.md](AGENTS.md). Task template: [TASK/TASK.md](TASK/TASK.md).
+Approved architecture: [RAG-DESIGN.md](planning/design/RAG-DESIGN.md). Roadmap: [PLAN.md](PLAN.md), [RAG_IMPLEMENTATION_PLAN.md](planning/RAG_IMPLEMENTATION_PLAN.md). Agent workflow: [AGENTS.md](AGENTS.md). Task template: [TASK/TASK.md](TASK/TASK.md).
 
 ## 1. Task tracker
 
@@ -12,23 +12,23 @@ Register actual task files as they are assigned. Keep this table concise; detail
 
 | Task ID | Task / link | Status | Verification / review | Next action or blocker |
 | --- | --- | --- | --- | --- |
-| — | No implementation tasks assigned | — | — | Prepare and assign the first RAG task |
+| RAG-01 | [TASK/RAG-01.md](TASK/RAG-01.md) — Environment and dependency setup | **Complete** (agent-verified) | Agent verification on WSL + PRACE (login pod and Slurm job 3119); evidence under [testing/rag01/evidence/](testing/rag01/evidence/) | Project-lead acceptance; then prepare RAG-02 |
 
 Status values: **Not started**, **In progress**, **Blocked**, **Complete**. Complete means the task-level acceptance criteria have been verified; project-lead acceptance is tracked separately where applicable.
 
 ## 2. Overall implementation state
 
 - RAG architecture and its ten PoC acceptance criteria are approved.
-- Delegation workflow and task template established.
-- Implementation and verification have not been performed as part of this setup.
-- RAG PoC acceptance criteria AC1–AC10 remain unverified.
-- Skills and tools are separate workstreams and are not being started by this setup.
+- RAG-01 complete: uv + managed CPython 3.12 selected through live PRACE testing (system Python 3.9 cannot run the MCP SDK); baseline dependencies (chromadb 1.5.5, langchain-community 0.4.1, langchain-text-splitters 1.2.0, mcp 1.30.0) locked in `implementation/uv.lock` and verified reproducible on WSL and PRACE. Details: [RAG-01 progress report](TASK/RAG-01.md).
+- Design acceptance criteria AC1–AC10 remain unverified; RAG-01 establishes only the AC10 reproducibility foundation (task-level criteria R01-AC1–AC6 verified).
+- No RAG functionality (ingestion, storage, retrieval, MCP serving) exists yet; those are RAG-02–RAG-05.
+- Skills and tools are separate workstreams and are not being started.
 
 ## 3. Handover
 
-**Last completed work:** RAG design documentation and implementation workflow preparation.  
+**Last completed work:** RAG-01 — environment and dependency setup, tested on WSL, the PRACE login pod and a bounded Slurm job.  
 **Active task:** None.  
-**Next action:** Project lead prepares and assigns the first RAG implementation task.  
-**Known outstanding constraints:** Test-cluster hosting permissions, dependency compatibility, filesystem suitability and network connectivity still require verification as described in RAG-DESIGN.md.
+**Next action:** Project lead reviews/accepts RAG-01 and prepares RAG-02 (initial ingestion and storage); RAG-02 agents start from `bash implementation/setup-env.sh` (see [implementation/README.md](implementation/README.md)).  
+**Known outstanding constraints:** `mcp` pinned `>=1,<2` (design names FastMCP; mcp 2.x renamed it — revisit at RAG-05); debug/cpu partition memory limit ~2346 MiB/CPU and `sbatch` spool-copy path behaviour recorded in RAG-01; all three PRACE GPU nodes were drained on 18 December 2026 (no GPU needed for RAG-01; check `sinfo` before GPU-dependent work); test-cluster service-hosting permissions still unverified (RAG-05/RAG-06 concern).
 
 Update this document when a task starts, changes status, is handed off or completes. Summarize the actual current state; link to task-specific evidence rather than duplicating reports. Do not mark unverified work as complete or claim a project-level acceptance criterion passed without evidence.

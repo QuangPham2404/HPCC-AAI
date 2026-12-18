@@ -1,0 +1,52 @@
+# RAG-01 environment verification — local WSL, 18 December 2026
+
+# From the repository root, implementation commit 1550aaa (environment spec).
+# Sanitized: local home paths abbreviated. No system changes; uv installed to
+# ~/.local/bin via the official installer.
+
+$ uv --version
+uv 0.14.0 (x86_64-unknown-linux-gnu)
+
+$ cd implementation && uv lock
+Using CPython 3.12.3 interpreter at: /usr/bin/python3.12
+Resolved 117 packages in 2.39s
+
+$ bash implementation/setup-env.sh               # 13 s cold (uv-managed CPython downloaded)
+uv 0.14.0 (x86_64-unknown-linux-gnu)
+Downloading cpython-3.12.16-linux-x86_64-gnu (29.6MiB)
+Installed Python 3.12.16 in 3.39s
+Creating virtual environment at: implementation/.venv
+Prepared 113 packages in 9.07s
+Installed 113 packages in 120ms
+ + chromadb==1.5.5
+ + langchain-community==0.4.1
+ + langchain-text-splitters==1.2.0
+ + mcp==1.30.0
+ + langchain-core==1.9.5
+ ... (113 packages total)
+Python 3.12.16
+
+$ du -sh implementation/.venv ~/.local/share/uv
+460M  implementation/.venv
+98M   ~/.local/share/uv
+
+$ bash testing/rag01/run_smoke.sh
+{
+  "chromadb":            {"detail": {"heartbeat_ns": 1797559764030527566, "version": "1.5.5"}, "status": "ok"},
+  "dependency_versions": {"detail": {"chromadb": "1.5.5", "langchain-community": "0.4.1",
+                          "langchain-text-splitters": "1.2.0", "mcp": "1.30.0"}, "status": "ok"},
+  "langchain_community_document_loaders": {"detail": {"loader": "TextLoader",
+                          "module": "langchain_community.document_loaders"}, "status": "ok"},
+  "langchain_text_splitters": {"detail": {"chunks": 8, "max_chunk_chars": 35,
+                          "splitter": "RecursiveCharacterTextSplitter"}, "status": "ok"},
+  "mcp_sdk":             {"detail": {"protocol_version": "2025-11-25", "server_class": "FastMCP"}, "status": "ok"},
+  "runtime":             {"detail": {"implementation": "CPython", "in_virtual_env": true,
+                          "machine": "x86_64", "python": "3.12.16", "system": "Linux"}, "status": "ok"}
+}
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: implementation/.venv
+Checked 113 packages in 43ms
+All installed packages are compatible
+
+Result: WSL environment reproduces from the committed specification; all import,
+API and version checks pass; dependency consistency verified.

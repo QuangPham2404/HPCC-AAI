@@ -1,0 +1,103 @@
+# RAG-01 environment probe — PRACE login pod, 18 December 2026
+
+# Raw logs curated and sanitized: $HOME replaces the account home path, host names
+# and the Slurm project account are genericized. Probe environments were created
+# under ~/haai-rag01-test (user-owned) and removed by the later full-replacement
+# sync; no system changes, no sudo.
+
+## Candidate A — system Python 3.9.25 + venv + pip 21.3.1
+
+$ python3 -m venv probe-a.venv                      # 3 s
+$ probe-a.venv/bin/python --version
+Python 3.9.25
+$ probe-a.venv/bin/pip --version
+pip 21.3.1
+
+$ probe-a.venv/bin/pip install mcp                  # 0 s (fails)
+ERROR: Could not find a version that satisfies the requirement mcp (from versions: none)
+ERROR: No matching distribution found for mcp
+
+$ probe-a.venv/bin/pip install chromadb             # 51 s (cold)
+Successfully installed ... chromadb-1.5.9 ... onnxruntime-1.19.2 ...
+
+$ probe-a.venv/bin/pip install langchain-text-splitters langchain-community   # 24 s
+Successfully installed ... langchain-0.3.30 langchain-community-0.3.31
+  langchain-core-0.3.86 langchain-text-splitters-0.3.11 ...
+
+$ du -sh probe-a.venv
+504M
+
+Outcome: the official MCP SDK has NO installable distribution for Python 3.9
+(the design's baseline is impossible on this interpreter), and the LangChain
+side resolves only to the superseded 0.3.x line, not the AMD reference pins
+(langchain 1.x / langchain-community 0.4.x). Candidate REJECTED on evidence.
+
+## Candidate B — uv + user-managed CPython 3.12
+
+$ curl -LsSf https://astral.sh/uv/install.sh | sh   # < 1 s
+everything's installed!
+$ uv --version
+uv 0.14.0 (x86_64-unknown-linux-gnu)
+
+$ uv python install 3.12                            # 3 s
+Installed Python 3.12.16 in 2.22s
+
+$ uv venv --python 3.12 probe-b.venv                # < 1 s
+$ probe-b.venv/bin/python --version
+Python 3.12.16
+
+$ uv pip install --python probe-b.venv/bin/python chromadb==1.5.5 \
+    langchain-community==0.4.1 langchain-text-splitters mcp   # 11 s (cold)
+...
+
+$ probe-b.venv/bin/python -c "from mcp.server.fastmcp import FastMCP ..."
+ModuleNotFoundError: No module named 'mcp.server.fastmcp'. This is mcp 2.x,
+where FastMCP was renamed to MCPServer ... or pin 'mcp<2' to keep running v1 code.
+
+# mcp resolved to 2.3.0; the design specifies the FastMCP API, so the v1 line is pinned:
+$ uv pip install --python probe-b.venv/bin/python 'mcp>=1,<2'
+ - mcp==2.3.0
+ + mcp==1.30.0
+
+$ probe-b.venv/bin/python -c "
+import chromadb, mcp, langchain_community, langchain_text_splitters
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.document_loaders import TextLoader
+from mcp.server.fastmcp import FastMCP
+import importlib.metadata as md
+for p in ['chromadb','langchain-community','langchain-text-splitters','mcp','langchain-core']:
+    print(p, md.version(p))"
+chromadb 1.5.5
+langchain-community 0.4.1
+langchain-text-splitters 1.2.0
+mcp 1.30.0
+langchain-core 1.9.5
+
+$ uv pip check --python probe-b.venv/bin/python
+Checked 114 packages in 20ms
+All installed packages are compatible
+
+$ du -sh probe-b.venv ~/.local/share/uv ~/.cache/uv
+476M  probe-b.venv
+102M  ~/.local/share/uv     (managed CPython 3.12.16)
+493M  ~/.cache/uv           (cold-install package cache)
+
+Outcome: full baseline installs and imports cleanly with the design's FastMCP
+API; setup uv+python+venv+deps ~15 s cold. Candidate SELECTED.
+
+## Other candidates (considered, not exercised)
+
+- Manual python-build-standalone tarball + venv + pip: same interpreter source uv
+  uses, but without the resolver, lockfile and cache; strictly more manual work.
+- conda/miniforge: not preinstalled, much larger footprint, no lockfile advantage
+  over uv for this Python-only baseline.
+
+## Timing summary (cold caches unless noted)
+
+| Step | Candidate A (3.9/pip) | Candidate B (uv/3.12) |
+| --- | --- | --- |
+| Tool bootstrap | 0 (stdlib venv) | ~1 s (uv installer) |
+| Interpreter | system | 3 s (managed CPython 3.12.16) |
+| venv creation | 3 s | < 1 s |
+| Baseline install | 51 + 24 s (partial, incompatible) | 11 s (full, compatible) |
+| Total footprint | 504M (partial, unusable) | 476M venv + 102M interpreter + cache |

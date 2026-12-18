@@ -1,0 +1,73 @@
+# RAG-01 PRACE verification — reproduce, smoke, Slurm job, 18 December 2026
+
+# Sanitized: $HOME replaces the account home path; host and account names
+# genericized. All work under the user-owned ~/haai-rag01-test directory.
+
+## Selective sync and state stamp (DEVELOPMENT-WORKFLOW.md §3)
+
+# Local (repository root, clean tree at the pushed commit):
+$ git rev-parse HEAD > haai-state; git status --porcelain >> haai-state
+$ tar czf - --exclude='.git' --exclude='.venv' --exclude='__pycache__' \
+    --exclude='*.pyc' --exclude='.env' implementation/ testing/rag01/ \
+  | ssh prace-login 'rm -rf ~/haai-rag01-test && mkdir -p ~/haai-rag01-test \
+    && tar xzf - -C ~/haai-rag01-test'
+$ scp haai-state prace-login:~/haai-rag01-test/.haai-state
+
+# Remote stamp verification (matched the pushed SHA; first sync 1550aaa,
+# re-sync after the smoke-job fix 6559d26):
+$ cat ~/haai-rag01-test/.haai-state
+6559d26d43066fd3c90852c39fd8f6c00c240d04
+
+## Fresh environment from the committed specification (login pod)
+
+$ cd ~/haai-rag01-test && bash implementation/setup-env.sh     # 3 s (warm uv cache)
+ + chromadb==1.5.5
+ + langchain-community==0.4.1
+ + langchain-text-splitters==1.2.0
+ + mcp==1.30.0
+ ... (113 packages)
+Python 3.12.16
+
+$ du -sh implementation/.venv
+459M
+
+## Smoke test on the login pod (SHA 6559d26)
+
+$ bash testing/rag01/run_smoke.sh
+{ ... identical result to WSL: all six checks "ok" ... }
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: implementation/.venv
+Checked 113 packages in 2ms
+All installed packages are compatible
+
+## Bounded Slurm job (CPU worker, debug partition)
+
+# First submission with -c 1 --mem=4G was rejected by scheduler policy:
+sbatch: error: 4096 MiB for 1 CPU(s): at most 2346 MiB per CPU on CPU nodes;
+         ask for more CPUs (-c) or less memory
+# Resubmitted with -c 2 --mem=4G:
+
+$ sbatch -A <project> -p debug -c 2 -t 10 --mem=4G testing/rag01/smoke-job.sh
+Submitted batch job 3119
+
+# smoke-job.out (worker node, venv reached through the NFS home):
+{ ... identical result: all six checks "ok" ... }
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: implementation/.venv
+Checked 113 packages in 196ms
+All installed packages are compatible
+
+$ sacct -u $USER -o JobID,JobName%22,Partition,State,ExitCode,Elapsed,MaxRSS
+3118  haai-rag01-smoke  debug  FAILED     127:0  00:00:01      2524K   # pre-fix sbatch path bug
+3119  haai-rag01-smoke  debug  COMPLETED   0:0   00:00:05    156988K
+
+# Job 3118's failure is recorded: sbatch executes the batch script from a spool
+# copy, so the first smoke-job.sh (BASH_SOURCE-derived paths) failed with exit
+# 127. Fixed in commit 6559d26 (resolve paths from SLURM_SUBMIT_DIR), re-synced,
+# re-verified: job 3119 passed in 5 s, peak memory 157 MB.
+
+## Result
+
+Environment reproduces from the pushed commit on the login pod and works both
+interactively and as a bounded Slurm job on the compute node. No sudo, no
+system changes, no services; only user-owned storage under $HOME was used.
