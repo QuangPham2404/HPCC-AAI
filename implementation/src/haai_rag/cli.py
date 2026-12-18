@@ -64,6 +64,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add_bundle(status_parser, "knowledge bundle directory to inspect")
 
+    adopt_parser = subparsers.add_parser(
+        "adopt",
+        help="take verified ownership of a pre-ownership-tracking database (adoption procedure)",
+    )
+    add_bundle(adopt_parser, "knowledge bundle directory whose storage to adopt")
+
     search_parser = subparsers.add_parser(
         "search",
         help="run a semantic search against an instance's knowledge base (read-only)",
@@ -146,6 +152,18 @@ def _print_status(report) -> None:
         f"top_k={report.retrieval.get('top_k')}, "
         f"distance_threshold={report.retrieval.get('distance_threshold')}"
     )
+    ownership_labels = {
+        "verified": "verified",
+        "legacy": "LEGACY (no marker) — verify then run 'haai-rag adopt'",
+        "missing_marker": "MISSING MARKER — verify then run 'haai-rag adopt'",
+        "foreign": "FOREIGN MARKER — not this instance's state",
+        "invalid_marker": "UNREADABLE MARKER — inspect manually",
+        "not_a_database": "NOT A DATABASE — storage.directory is not a RAG database",
+        "unknown": "unknown",
+    }
+    print(f"  ownership  : {ownership_labels.get(report.ownership, report.ownership)}")
+    if report.instance_id:
+        print(f"    instance : {report.instance_id}")
     print(f"  lock       : {'HELD' if report.lock_held else 'free'}")
     if report.lock_info:
         print(f"    {report.lock_info}")
@@ -202,6 +220,23 @@ def main(argv: list[str] | None = None) -> int:
             from .maintenance import status
 
             _print_status(status(args.bundle))
+            return 0
+        if args.command == "adopt":
+            from .maintenance import adopt
+
+            report = adopt(args.bundle)
+            if report.already_owned:
+                print(
+                    f"storage of {report.bundle_dir} is already owned by this "
+                    f"instance ({report.instance_id}); nothing to do"
+                )
+                return 0
+            print(f"adopted existing storage of {report.bundle_dir}")
+            print(f"  instance id : {report.instance_id}")
+            print(f"  documents   : {report.documents}")
+            print(f"  chunks      : {report.chunks}")
+            print(f"  storage     : {report.storage_directory}")
+            print(f"  manifest    : {report.manifest_path}")
             return 0
         if args.command == "search":
             from .retrieve import Retriever

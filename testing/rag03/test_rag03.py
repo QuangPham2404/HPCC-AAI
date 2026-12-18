@@ -9,6 +9,7 @@ virtualenv from the repository root:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -31,8 +32,9 @@ from haai_rag.errors import (  # noqa: E402
 )
 from haai_rag.ingest import build  # noqa: E402
 from haai_rag.locks import LOCK_FILENAME, lock_path  # noqa: E402
-from haai_rag.maintenance import rebuild, status, sync  # noqa: E402
+from haai_rag.maintenance import adopt, rebuild, status, sync  # noqa: E402
 from haai_rag.manifest import load_manifest  # noqa: E402
+from haai_rag.ownership import marker_path, write_marker  # noqa: E402
 from haai_rag.store import VectorStore, get_embedding_function  # noqa: E402
 
 
@@ -715,14 +717,24 @@ class RebuildFailureInjectionTests(unittest.TestCase):
 
         rebuild(self.bundle)
 
-    def test_interrupted_before_commit_restores_previous_database(self):
+    def simulate_interrupted_before_commit(self):
+        """Reproduce a rebuild crash after the swap but before the manifest
+        commit: the previous database sits in the backup, an unverified new
+        build (carrying this instance's ownership marker, as any real
+        interrupted build does) occupies the storage slot, and the staged
+        manifest still exists."""
+
         paths = self.derived_paths()
+        instance_id = load_manifest(self.bundle / "manifest.json")["instance_id"]
         os.rename(paths["storage"], paths["old"])
         paths["storage"].mkdir()
-        (paths["storage"] / "marker.txt").write_text(
-            "unverified partial rebuild\n"
-        )
+        (paths["storage"] / "marker.txt").write_text("unverified partial rebuild\n")
+        write_marker(paths["storage"], instance_id)
         paths["staging_manifest"].write_text("{}\n")
+
+    def test_interrupted_before_commit_restores_previous_database(self):
+        paths = self.derived_paths()
+        self.simulate_interrupted_before_commit()
 
         report = rebuild(self.bundle)
         self.assertTrue(
@@ -759,10 +771,7 @@ class RebuildFailureInjectionTests(unittest.TestCase):
 
     def test_leftover_backup_never_deleted_when_new_build_fails(self):
         paths = self.derived_paths()
-        os.rename(paths["storage"], paths["old"])
-        paths["storage"].mkdir()
-        (paths["storage"] / "marker.txt").write_text("unverified partial rebuild\n")
-        paths["staging_manifest"].write_text("{}\n")
+        self.simulate_interrupted_before_commit()
 
         with mock.patch(
             "haai_rag.maintenance.write_state",
@@ -810,6 +819,253 @@ class RebuildFailureInjectionTests(unittest.TestCase):
         self.assertEqual(
             (self.bundle / "manifest.json").read_bytes(), self.manifest_before
         )
+
+
+def directory_fingerprint(path: Path) -> dict:
+    """Content fingerprint of a directory tree (relative names + file bytes)."""
+
+    fingerprint = {}
+    for item in sorted(path.rglob("*")):
+        relative = item.relative_to(path).as_posix()
+        if item.is_dir():
+            fingerprint[relative + "/"] = "dir"
+        else:
+            fingerprint[relative] = hashlib.sha256(item.read_bytes()).hexdigest()
+    return fingerprint
+
+
+class OwnershipValidationTests(unittest.TestCase):
+    """Final follow-up: generated-state ownership validation.
+
+    Path containment does not establish ownership: a storage directory
+    accidentally pointed at unrelated files, or at another instance's
+    database, must never be overwritten or deleted by maintenance.
+    """
+
+    def setUp(self):
+        self.bundle = copy_alpha()
+        build(self.bundle)
+        self.store = open_store(self.bundle)
+        self.before = snapshot(self.store)
+        self.manifest_before = (self.bundle / "manifest.json").read_bytes()
+        self.instance_id = load_manifest(self.bundle / "manifest.json")[
+            "instance_id"
+        ]
+
+    def test_build_and_rebuild_ownership_lifecycle(self):
+        marker = marker_path(load_config(self.bundle).storage_directory)
+        self.assertEqual(
+            json.loads(marker.read_text())["instance_id"], self.instance_id
+        )
+        report = status(self.bundle)
+        self.assertEqual(report.ownership, "verified")
+        self.assertEqual(report.instance_id, self.instance_id)
+
+        rebuild(self.bundle)
+        self.assertEqual(
+            json.loads(marker.read_text())["instance_id"], self.instance_id
+        )
+        manifest = load_manifest(self.bundle / "manifest.json")
+        self.assertEqual(manifest["instance_id"], self.instance_id)
+        self.assertEqual(status(self.bundle).ownership, "verified")
+
+    def test_unrelated_directory_as_storage_rejected(self):
+        notes = self.bundle / "admin_notes"
+        notes.mkdir()
+        (notes / "keep.txt").write_text("important administrator notes\n")
+        (notes / "sub").mkdir()
+        (notes / "sub" / "data.csv").write_text("1,2,3\n")
+        before = directory_fingerprint(notes)
+        (self.bundle / "config.yaml").write_text(
+            "storage:\n  directory: ./admin_notes\n"
+        )
+
+        for command, expected in (
+            ("sync", "not verified as this instance"),
+            ("rebuild", "not verified as this instance"),
+            ("adopt", "not adopting"),
+        ):
+            with self.subTest(command=command):
+                result = run_cli(command, "--bundle", str(self.bundle))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(expected, result.stderr)
+        result = run_cli("build", "--bundle", str(self.bundle))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already initialized", result.stderr)
+
+        self.assertEqual(directory_fingerprint(notes), before)
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), self.manifest_before
+        )
+        self.assertEqual(
+            snapshot(VectorStore(self.bundle / "chroma_data")), self.before
+        )
+        self.assertEqual(status(self.bundle).ownership, "not_a_database")
+
+    def test_foreign_instance_storage_rejected(self):
+        other = Path(tempfile.mkdtemp(prefix="rag03-other-")) / "other"
+        shutil.copytree(FIXTURES / "bundle_beta", other)
+        build(other)
+        other_id = load_manifest(other / "manifest.json")["instance_id"]
+        self.assertNotEqual(other_id, self.instance_id)
+
+        foreign = self.bundle / "foreign_db"
+        shutil.copytree(load_config(other).storage_directory, foreign)
+        foreign_before = directory_fingerprint(foreign)
+        (self.bundle / "config.yaml").write_text(
+            "storage:\n  directory: ./foreign_db\n"
+        )
+
+        for command, expected in (
+            ("sync", "different RAG instance"),
+            ("rebuild", "different RAG instance"),
+            ("adopt", "another RAG instance"),
+        ):
+            with self.subTest(command=command):
+                result = run_cli(command, "--bundle", str(self.bundle))
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(expected, result.stderr)
+        self.assertEqual(directory_fingerprint(foreign), foreign_before)
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), self.manifest_before
+        )
+        rebuild(other)
+
+    def test_unrecognized_derived_directories_rejected(self):
+        config = load_config(self.bundle)
+        storage = config.storage_directory
+        cases = {
+            "staging": storage.with_name(storage.name + ".rebuild-tmp"),
+            "old": storage.with_name(storage.name + ".rebuild-old"),
+            "failed": storage.with_name(storage.name + ".rebuild-failed"),
+        }
+        for label, path in cases.items():
+            with self.subTest(directory=label):
+                path.mkdir()
+                (path / "unrelated.txt").write_text("not RAG state\n")
+                before = directory_fingerprint(path)
+                with self.assertRaises(StateError) as ctx:
+                    rebuild(self.bundle)
+                self.assertIn("not verified as this instance", str(ctx.exception))
+                self.assertEqual(directory_fingerprint(path), before)
+                shutil.rmtree(path)
+
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), self.manifest_before
+        )
+        self.assertEqual(snapshot(open_store(self.bundle)), self.before)
+
+    def test_legacy_state_adoption(self):
+        storage = load_config(self.bundle).storage_directory
+        marker_path(storage).unlink()
+        manifest = load_manifest(self.bundle / "manifest.json")
+        del manifest["instance_id"]
+        (self.bundle / "manifest.json").write_text(json.dumps(manifest, indent=2))
+
+        report = status(self.bundle)
+        self.assertEqual(report.ownership, "legacy")
+        legacy_manifest_bytes = (self.bundle / "manifest.json").read_bytes()
+        for command in ("sync", "rebuild"):
+            with self.subTest(command=command):
+                with self.assertRaises(StateError) as ctx:
+                    (sync if command == "sync" else rebuild)(self.bundle)
+                self.assertIn("adopt", str(ctx.exception))
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), legacy_manifest_bytes
+        )
+
+        adopt_report = adopt(self.bundle)
+        self.assertFalse(adopt_report.already_owned)
+        self.assertEqual(adopt_report.chunks, len(self.before["ids"]))
+        adopted_id = json.loads(marker_path(storage).read_text())["instance_id"]
+        self.assertEqual(adopt_report.instance_id, adopted_id)
+        self.assertEqual(
+            load_manifest(self.bundle / "manifest.json")["instance_id"], adopted_id
+        )
+        self.assertEqual(snapshot(open_store(self.bundle)), self.before)
+        self.assertEqual(status(self.bundle).ownership, "verified")
+
+        sync(self.bundle)
+        rebuild(self.bundle)
+        self.assertEqual(status(self.bundle).ownership, "verified")
+
+    def test_adopt_refusals_and_idempotence(self):
+        fresh = Path(tempfile.mkdtemp(prefix="rag03-fresh-")) / "b"
+        shutil.copytree(FIXTURES / "bundle_beta", fresh)
+        with self.assertRaises(Exception):
+            adopt(fresh)
+        self.assertFalse((fresh / "chroma_data").exists())
+
+        # legacy storage whose manifest does not match: adoption must refuse
+        storage = load_config(self.bundle).storage_directory
+        marker_path(storage).unlink()
+        legacy = load_manifest(self.bundle / "manifest.json")
+        del legacy["instance_id"]
+        legacy["documents"]["getting_started.txt"]["chunk_ids"].append("ghost::0")
+        (self.bundle / "manifest.json").write_text(json.dumps(legacy, indent=2))
+        with self.assertRaises(StateError) as ctx:
+            adopt(self.bundle)
+        self.assertIn("does not match the manifest", str(ctx.exception))
+        self.assertFalse(marker_path(storage).exists())
+
+        # restore consistent legacy state, adopt, then adopt again
+        (self.bundle / "manifest.json").write_bytes(self.manifest_before)
+        result = adopt(self.bundle)
+        self.assertFalse(result.already_owned)
+        result = adopt(self.bundle)
+        self.assertTrue(result.already_owned)
+        self.assertEqual(result.instance_id, result.instance_id or self.instance_id)
+
+    def test_ownership_preserved_through_failed_rebuild_and_recovery(self):
+        paths = self.derived_paths()
+        with self._patch_os("replace", paths["staging_manifest"].name, "manifest.json"):
+            with self.assertRaises(IngestError):
+                rebuild(self.bundle)
+
+        storage = load_config(self.bundle).storage_directory
+        self.assertEqual(
+            json.loads(marker_path(storage).read_text())["instance_id"],
+            self.instance_id,
+        )
+        self.assertEqual(
+            load_manifest(self.bundle / "manifest.json")["instance_id"],
+            self.instance_id,
+        )
+        self.assertEqual(snapshot(open_store(self.bundle)), self.before)
+        self.assertEqual(
+            (self.bundle / "manifest.json").read_bytes(), self.manifest_before
+        )
+
+        rebuild(self.bundle)
+        self.assertEqual(
+            json.loads(marker_path(storage).read_text())["instance_id"],
+            self.instance_id,
+        )
+        self.assertEqual(
+            load_manifest(self.bundle / "manifest.json")["instance_id"],
+            self.instance_id,
+        )
+
+    def derived_paths(self):
+        config = load_config(self.bundle)
+        storage = config.storage_directory
+        return {
+            "storage": storage,
+            "staging": storage.with_name(storage.name + ".rebuild-tmp"),
+            "staging_manifest": config.manifest_path.with_name(
+                config.manifest_path.name + ".rebuild-tmp"
+            ),
+        }
+
+    def _patch_os(self, func_name: str, src_suffix: str, dst_suffix: str):
+        real = getattr(os, func_name)
+
+        def selective(src, dst):
+            if str(src).endswith(src_suffix) and str(dst).endswith(dst_suffix):
+                raise OSError(f"injected {func_name} failure: {src} -> {dst}")
+            return real(src, dst)
+
+        return mock.patch(f"os.{func_name}", selective)
 
 
 if __name__ == "__main__":

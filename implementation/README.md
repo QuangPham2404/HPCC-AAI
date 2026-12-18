@@ -98,8 +98,9 @@ implementation/.venv/bin/haai-rag status --bundle /path/to/my-cluster-rag
 | --- | --- |
 | `build` | Initialize `chroma_data/` + `manifest.json` from the bundle. Refuses to touch existing state; cleans up completely on failure. |
 | `sync` | Incrementally reconcile database and manifest with the current documents: insert new, replace modified (detected by SHA-256 content hash, independent of timestamps), remove deleted, skip unchanged (their chunk IDs and stored embeddings are preserved — no re-embedding). No-op when nothing changed. |
-| `rebuild` | Regenerate the whole index from the current documents into a staging directory and swap it in only on success. Recovery path for corrupted state and for embedding-model changes (embedding spaces are never mixed). |
-| `status` | Read-only report: state, document/chunk counts, manifest↔index consistency, pending changes, configuration compatibility, retrieval settings, lock state. Never mutates, never instantiates the embedding function (no model downloads). |
+| `rebuild` | Regenerate the whole index from the current documents into a staging directory and swap it in only on success. Recovery path for corrupted state and for embedding-model changes (embedding spaces are never mixed). Existing storage and rebuild leftovers must carry a verified ownership marker. |
+| `status` | Read-only report: state, document/chunk counts, manifest↔index consistency, pending changes, configuration compatibility, ownership, retrieval settings, lock state. Never mutates, never instantiates the embedding function (no model downloads). |
+| `adopt` | Take verified ownership of a pre-ownership-tracking database (adoption procedure; see storage-path safety and ownership below). |
 | `search` | Read-only semantic retrieval (the local test entry for the RAG-04 pipeline): embeds the query with the same default MiniLM space used at ingestion and returns the nearest stored chunks. `--json` prints the structured result contract. |
 
 ### Semantic retrieval interface (RAG-04)
@@ -137,13 +138,27 @@ Compatibility rules (RAG-DESIGN.md §5.2): changing `ingestion.chunking.*` makes
 
 Exit codes: 0 success; 1 operational failure (including maintenance-lock conflicts); 2 invalid configuration/usage.
 
-#### Storage-path safety
+#### Storage-path safety and ownership
 
 Configuration load-time validation (before any maintenance operation) guarantees that generated state can only ever live in the instance's own bundle:
 
 - `documents.directory` and `storage.directory` must resolve (symlinks followed) **inside the bundle** — absolute paths, `..` escapes and symlinks pointing outside are rejected;
-- `storage.directory` must not be the bundle root, must not collide with the manifest, and must not overlap the documents directory in either direction (equal to, containing, or inside it);
-- all cleanup/replacement operations additionally verify each path they remove is instance-owned generated state inside the bundle (`ingest.remove_generated_path`), so build/rebuild can never delete source documents, unrelated bundle files or another instance's database.
+- `storage.directory` must not be the bundle root, must not collide with the manifest, and must not overlap the documents directory in either direction (equal to, containing, or inside it).
+
+On top of containment, generated state carries **ownership**: `build` stamps the storage directory with an ownership marker (`.haai_ownership.json` inside it) containing an instance identifier that is also recorded in `manifest.json`. The marker travels with the storage directory through every rebuild swap, backup and recovery rename. Maintenance operations enforce it:
+
+- `sync` and `rebuild` only operate on existing storage whose marker matches the manifest's instance id; storage, staging, backup and failed-rebuild directories without a verified matching marker are refused before a single destructive step. A directory configured by accident (e.g. pointing `storage.directory` at `./admin_notes`) or another instance's database is never overwritten or deleted, and no files are created inside it.
+- All removals additionally pass through a guarded instance-owned-path check (`ingest.remove_generated_path`).
+- `status` reports ownership (`verified`, `legacy`, `missing_marker`, `foreign`, `invalid_marker`, `not_a_database`) read-only.
+
+**Adopting pre-ownership-tracking databases.** Databases built before this mechanism (no marker, no manifest instance id) are not trusted automatically: `sync`/`rebuild` refuse with guidance. Verify the state, then adopt explicitly:
+
+```bash
+haai-rag status --bundle ./my-cluster-rag    # confirm consistency and ownership: legacy
+haai-rag adopt  --bundle ./my-cluster-rag    # verified adoption (see below)
+```
+
+`adopt` only stamps the marker after confirming that the storage is a readable database (contains `chroma.sqlite3`) whose chunk IDs exactly match the bundle's manifest, and that it carries no foreign marker. Inconsistent storage, unrelated directories and other instances' databases are refused; adopting already-owned state is an idempotent no-op.
 
 #### Maintenance safety and coordination
 
@@ -173,11 +188,12 @@ implementation/src/haai_rag/
   loaders.py      # per-format document loaders (LangChain + canonical parsers)
   chunking.py     # recursive character splitting
   store.py        # persistent ChromaDB wrapper (batched inserts, queries, restores)
-  manifest.py     # indexing manifest (hashes, chunk IDs, effective config)
-  ingest.py       # discovery, load/chunk helpers and the build operation
-  maintenance.py  # sync, rebuild and status operations
-  retrieve.py     # read-only semantic retrieval pipeline (RAG-04)
+  manifest.py     # indexing manifest (hashes, chunk IDs, effective config, instance id)
+  ingest.py       # discovery, load/chunk helpers, ownership-aware cleanup and the build operation
+  maintenance.py  # sync, rebuild, status and adopt operations
+  ownership.py    # generated-state ownership marker (instance identity)
   locks.py        # per-instance maintenance lock (RAG-05 coordination boundary)
+  retrieve.py     # read-only semantic retrieval pipeline (RAG-04)
   cli.py          # haai-rag command-line interface
   errors.py       # typed error hierarchy
 ```

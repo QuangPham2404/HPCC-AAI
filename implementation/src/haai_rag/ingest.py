@@ -21,6 +21,7 @@ from .errors import IngestError
 from .loaders import load_document
 from .locks import maintenance_lock
 from .manifest import document_entry, document_hash, new_manifest, write_manifest_atomic, utc_now
+from .ownership import inspect_marker, new_instance_id, write_marker
 from .store import VectorStore, get_embedding_function
 
 
@@ -168,15 +169,21 @@ def load_document_chunks(path: Path, config: Config) -> DocumentChunks:
 
 
 def remove_generated_path(
-    path: str | Path, config: Config, *, ignore_errors: bool = False
+    path: str | Path,
+    config: Config,
+    *,
+    ignore_errors: bool = False,
+    instance_id: str | None = None,
 ) -> None:
     """Remove a generated-state path (file or directory) after verifying it
     is this instance's own generated state.
 
     Defense in depth behind configuration validation: refuses to remove
     anything that is not strictly inside the bundle or that overlaps the
-    documents directory, so a misconfigured or tampered path can never turn
-    cleanup into deletion of source documents or unrelated data.
+    documents directory. When ``instance_id`` is given and the path is a
+    non-empty directory, its ownership marker must match — an unrecognized
+    directory is never deleted (with ``ignore_errors`` it is left in place
+    instead).
     """
 
     target = Path(path)
@@ -197,6 +204,17 @@ def remove_generated_path(
             f"generated state (must be inside the bundle and must not overlap "
             f"the documents directory {documents})"
         )
+    if target.is_dir() and not target.is_symlink() and any(target.iterdir()):
+        if instance_id is not None:
+            status, marker_id = inspect_marker(target)
+            if status != "present" or marker_id != instance_id:
+                if ignore_errors:
+                    return
+                raise IngestError(
+                    f"refusing to remove {target}: it is not verified as this "
+                    f"instance's generated state (ownership marker missing or "
+                    f"foreign); inspect it and remove it manually"
+                )
     try:
         if target.is_dir() and not target.is_symlink():
             shutil.rmtree(target)
@@ -235,11 +253,14 @@ def write_state(
     loaded: list[DocumentChunks],
     storage_directory: Path,
     manifest_path: Path,
+    instance_id: str | None = None,
 ) -> int:
     """Write documents, embeddings and the manifest to explicit target paths.
 
-    Creates the storage directory; on any failure removes everything it
-    wrote so no partial state survives. Returns the number of chunks stored.
+    Creates the storage directory, stamps the ownership marker (so partial
+    state is always attributable for cleanup) and, on any failure, removes
+    everything it wrote so no partial state survives. Returns the number of
+    chunks stored.
     """
 
     all_ids: list[str] = []
@@ -252,6 +273,8 @@ def write_state(
 
     storage_directory.mkdir(parents=True, exist_ok=True)
     try:
+        if instance_id is not None:
+            write_marker(storage_directory, instance_id)
         if all_ids:
             embedding_function = get_embedding_function()
             VectorStore(storage_directory, create=True).add_chunks(
@@ -270,10 +293,14 @@ def write_state(
             doc.relpath: document_entry(doc.content_hash, doc.chunk_ids, indexed_at)
             for doc in loaded
         }
-        manifest = new_manifest(config, documents, created_at=indexed_at)
+        manifest = new_manifest(
+            config, documents, created_at=indexed_at, instance_id=instance_id
+        )
         write_manifest_atomic(manifest_path, manifest)
     except Exception as exc:
-        remove_generated_path(storage_directory, config, ignore_errors=True)
+        remove_generated_path(
+            storage_directory, config, ignore_errors=True, instance_id=instance_id
+        )
         remove_generated_path(manifest_path, config, ignore_errors=True)
         if isinstance(exc, IngestError):
             raise
@@ -307,8 +334,13 @@ def build(bundle_dir: str | Path) -> BuildReport:
                 )
 
         discovery, loaded = prepare_documents(config)
+        instance_id = new_instance_id()
         chunks_created = write_state(
-            config, loaded, config.storage_directory, config.manifest_path
+            config,
+            loaded,
+            config.storage_directory,
+            config.manifest_path,
+            instance_id=instance_id,
         )
 
     return BuildReport(

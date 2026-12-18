@@ -83,8 +83,13 @@ def compatibility_relevant(indexing: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def new_manifest(config: Config, documents: dict[str, Any], created_at: str) -> dict[str, Any]:
-    return {
+def new_manifest(
+    config: Config,
+    documents: dict[str, Any],
+    created_at: str,
+    instance_id: str | None = None,
+) -> dict[str, Any]:
+    manifest: dict[str, Any] = {
         "manifest_version": MANIFEST_VERSION,
         "name": config.name,
         "created_at": created_at,
@@ -92,6 +97,9 @@ def new_manifest(config: Config, documents: dict[str, Any], created_at: str) -> 
         "indexing": indexing_signature(config),
         "documents": documents,
     }
+    if instance_id is not None:
+        manifest["instance_id"] = instance_id
+    return manifest
 
 
 def document_entry(
@@ -151,6 +159,13 @@ def _validate_manifest(manifest: Any, path: Path) -> None:
     indexing = manifest.get("indexing")
     if not isinstance(indexing, dict):
         raise ManifestError(f"manifest {path} is missing an 'indexing' section")
+    instance_id = manifest.get("instance_id")
+    if instance_id is not None and (
+        not isinstance(instance_id, str) or not instance_id
+    ):
+        raise ManifestError(
+            f"manifest {path} has an invalid 'instance_id' entry"
+        )
 
 
 def write_manifest_atomic(path: str | Path, manifest: dict[str, Any]) -> None:

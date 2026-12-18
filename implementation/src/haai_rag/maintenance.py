@@ -43,6 +43,13 @@ from .manifest import (
     utc_now,
     write_manifest_atomic,
 )
+from .ownership import (
+    describe_ownership,
+    inspect_marker,
+    new_instance_id,
+    require_owned_storage,
+    write_marker,
+)
 from .store import VectorStore, get_embedding_function
 
 _STAGING_SUFFIX = ".rebuild-tmp"
@@ -138,6 +145,8 @@ class StatusReport:
     indexing: dict[str, Any] = field(default_factory=dict)
     lock_held: bool = False
     lock_info: dict[str, Any] | None = None
+    ownership: str = "unknown"
+    instance_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -163,29 +172,9 @@ class StatusReport:
             "indexing": dict(self.indexing),
             "lock_held": self.lock_held,
             "lock_info": self.lock_info,
+            "ownership": self.ownership,
+            "instance_id": self.instance_id,
         }
-
-
-def _require_initialized(config: Config) -> tuple[dict[str, Any], VectorStore, dict[str, Any]]:
-    """Load manifest and store for an initialized bundle, verifying that the
-    index and manifest agree before any maintenance mutation."""
-
-    manifest = load_manifest(config.manifest_path)
-    store = VectorStore(config.storage_directory)
-    stored = store.fetch_all()
-    stored_ids = set(stored["ids"])
-    manifest_ids = {
-        chunk_id
-        for entry in manifest["documents"].values()
-        for chunk_id in entry["chunk_ids"]
-    }
-    if stored_ids != manifest_ids:
-        raise StateError(
-            f"index and manifest disagree for {config.bundle_dir} "
-            f"({len(stored_ids)} chunks stored, {len(manifest_ids)} recorded); "
-            f"run 'haai-rag rebuild' to regenerate a consistent state"
-        )
-    return manifest, store, stored
 
 
 def _compare_compatibility(config: Config, manifest: dict[str, Any]) -> tuple[str, str | None]:
@@ -208,6 +197,20 @@ def _compare_compatibility(config: Config, manifest: dict[str, Any]) -> tuple[st
     return ("ok", None)
 
 
+def existing_instance_id(config: Config) -> str | None:
+    """The bundle's instance id from its manifest (None when absent, unreadable
+    or predating ownership tracking)."""
+
+    if not config.manifest_path.exists():
+        return None
+    try:
+        manifest = load_manifest(config.manifest_path)
+    except Exception:
+        return None
+    instance_id = manifest.get("instance_id")
+    return instance_id if isinstance(instance_id, str) and instance_id else None
+
+
 def sync(bundle_dir: str | Path) -> SyncReport:
     """Incrementally reconcile the database and manifest with the current
     documents (RAG-DESIGN.md §5.2 table).
@@ -223,7 +226,36 @@ def sync(bundle_dir: str | Path) -> SyncReport:
     config = load_config(bundle_dir)
 
     with maintenance_lock(config.bundle_dir, command="sync"):
-        manifest, store, stored = _require_initialized(config)
+        # Ownership is verified before the store is opened: opening a
+        # non-database directory would create ChromaDB files inside it.
+        manifest = load_manifest(config.manifest_path)
+        expected_instance_id = manifest.get("instance_id")
+        if not isinstance(expected_instance_id, str) or not expected_instance_id:
+            raise StateError(
+                f"sync: the manifest of {config.bundle_dir} predates ownership "
+                f"tracking (no instance id); run 'haai-rag adopt --bundle "
+                f"{config.bundle_dir}' to take ownership of the existing "
+                f"database first"
+            )
+        require_owned_storage(
+            config.storage_directory,
+            expected_instance_id,
+            purpose="sync",
+        )
+        store = VectorStore(config.storage_directory)
+        stored = store.fetch_all()
+        stored_ids = set(stored["ids"])
+        manifest_ids = {
+            chunk_id
+            for entry in manifest["documents"].values()
+            for chunk_id in entry["chunk_ids"]
+        }
+        if stored_ids != manifest_ids:
+            raise StateError(
+                f"index and manifest disagree for {config.bundle_dir} "
+                f"({len(stored_ids)} chunks stored, {len(manifest_ids)} recorded); "
+                f"run 'haai-rag rebuild' to regenerate a consistent state"
+            )
         report = SyncReport(
             bundle_dir=str(config.bundle_dir),
             storage_directory=str(config.storage_directory),
@@ -453,6 +485,7 @@ def _consolidate_interrupted_rebuild(
     old: Path,
     failed: Path,
     staging_manifest: Path,
+    instance_id: str | None,
 ) -> list[str]:
     """Reconcile leftovers from a previous rebuild that was interrupted.
 
@@ -465,12 +498,16 @@ def _consolidate_interrupted_rebuild(
     ``old`` can only be a stale backup from a rebuild whose commit succeeded
     but whose cleanup was interrupted; the live state wins and the stale
     backup is discarded. Returns human-readable notes about what was done.
+
+    Callers must have verified ownership of every involved directory first;
+    the destructive steps here re-verify through the ownership-aware
+    removal helper.
     """
 
     notes: list[str] = []
     if staging_manifest.exists():
         if old.exists() and storage.exists():
-            remove_generated_path(failed, config)
+            remove_generated_path(failed, config, instance_id=instance_id)
             os.rename(storage, failed)
             os.rename(old, storage)
             _clear_client_cache()
@@ -494,7 +531,7 @@ def _consolidate_interrupted_rebuild(
                 "interrupted rebuild"
             )
         elif old.exists() and storage.exists():
-            remove_generated_path(old, config)
+            remove_generated_path(old, config, instance_id=instance_id)
             notes.append(
                 "discarded a stale database backup left by a completed rebuild"
             )
@@ -511,6 +548,12 @@ def rebuild(bundle_dir: str | Path) -> RebuildReport:
     the final manifest replacement — restores or preserves the last valid
     database and manifest. Also the recovery path for corrupted or
     embedding-incompatible state.
+
+    Every existing non-empty generated-state directory involved (the live
+    storage and any staging/backup/failed leftovers) must carry an ownership
+    marker matching the bundle's manifest instance id; anything else is
+    refused before a single destructive step, with guidance toward
+    ``haai-rag adopt`` (legacy databases) or manual inspection.
     """
 
     started = time.monotonic()
@@ -525,14 +568,28 @@ def rebuild(bundle_dir: str | Path) -> RebuildReport:
             config.manifest_path.name + _STAGING_SUFFIX
         )
 
+        expected_instance_id = existing_instance_id(config)
+        require_owned_storage(storage, expected_instance_id, purpose="rebuild")
+        require_owned_storage(staging, expected_instance_id, purpose="rebuild")
+        require_owned_storage(old, expected_instance_id, purpose="rebuild")
+        require_owned_storage(failed, expected_instance_id, purpose="rebuild")
+
         # Never pre-clean `old`: it may hold the last valid database of an
         # interrupted rebuild. Unverified leftovers are reconciled first.
-        remove_generated_path(failed, config)
-        recovery_notes = _consolidate_interrupted_rebuild(
-            config, storage, old, failed, staging_manifest
+        remove_generated_path(
+            failed, config, ignore_errors=True, instance_id=expected_instance_id
         )
-        remove_generated_path(staging, config)
-        remove_generated_path(staging_manifest, config)
+        recovery_notes = _consolidate_interrupted_rebuild(
+            config, storage, old, failed, staging_manifest, expected_instance_id
+        )
+        remove_generated_path(
+            staging, config, ignore_errors=True, instance_id=expected_instance_id
+        )
+        remove_generated_path(staging_manifest, config, ignore_errors=True)
+        if old.is_dir() and old.exists() and not any(old.iterdir()):
+            remove_generated_path(old, config, ignore_errors=True)
+
+        instance_id = expected_instance_id or new_instance_id()
 
         previous_documents = 0
         previous_chunks = 0
@@ -549,11 +606,17 @@ def rebuild(bundle_dir: str | Path) -> RebuildReport:
 
         try:
             discovery, loaded = prepare_documents(config)
-            write_state(config, loaded, staging, staging_manifest)
+            write_state(
+                config, loaded, staging, staging_manifest, instance_id=instance_id
+            )
         except Exception:
-            remove_generated_path(staging, config, ignore_errors=True)
+            remove_generated_path(
+                staging, config, ignore_errors=True, instance_id=instance_id
+            )
             remove_generated_path(staging_manifest, config, ignore_errors=True)
-            remove_generated_path(failed, config, ignore_errors=True)
+            remove_generated_path(
+                failed, config, ignore_errors=True, instance_id=instance_id
+            )
             raise
         expected_chunks = sum(len(doc.chunk_ids) for doc in loaded)
 
@@ -593,18 +656,30 @@ def rebuild(bundle_dir: str | Path) -> RebuildReport:
                     f"necessary, then run 'haai-rag rebuild' again"
                 ) from exc
             _clear_client_cache()
-            remove_generated_path(failed, config)
-            remove_generated_path(staging, config)
-            remove_generated_path(staging_manifest, config)
+            remove_generated_path(
+                failed, config, ignore_errors=True, instance_id=instance_id
+            )
+            remove_generated_path(
+                staging, config, ignore_errors=True, instance_id=instance_id
+            )
+            remove_generated_path(staging_manifest, config, ignore_errors=True)
             raise IngestError(
                 f"rebuild failed and the previous valid database and manifest "
                 f"were restored intact ({type(exc).__name__}: {exc})"
             ) from exc
 
-        # Committed: only now is the backup stale.
-        remove_generated_path(old, config, ignore_errors=True)
-        remove_generated_path(failed, config, ignore_errors=True)
-        remove_generated_path(staging, config, ignore_errors=True)
+        # Committed: only now is the backup stale. `old` carries the previous
+        # storage's ownership marker (== the manifest's instance id, verified
+        # before the swap), so discarding it is ownership-checked as well.
+        remove_generated_path(
+            old, config, ignore_errors=True, instance_id=expected_instance_id
+        )
+        remove_generated_path(
+            failed, config, ignore_errors=True, instance_id=instance_id
+        )
+        remove_generated_path(
+            staging, config, ignore_errors=True, instance_id=instance_id
+        )
         _clear_client_cache()
 
     report = RebuildReport(
@@ -619,6 +694,135 @@ def rebuild(bundle_dir: str | Path) -> RebuildReport:
     )
     report.recovery_notes = recovery_notes
     return report
+
+
+@dataclass
+class AdoptReport:
+    bundle_dir: str
+    storage_directory: str
+    manifest_path: str
+    instance_id: str
+    documents: int
+    chunks: int
+    already_owned: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "bundle_dir": self.bundle_dir,
+            "storage_directory": self.storage_directory,
+            "manifest_path": self.manifest_path,
+            "instance_id": self.instance_id,
+            "documents": self.documents,
+            "chunks": self.chunks,
+            "already_owned": self.already_owned,
+        }
+
+
+def adopt(bundle_dir: str | Path) -> AdoptReport:
+    """Take explicit, verified ownership of an existing database.
+
+    The adoption procedure for databases created before ownership tracking:
+    the storage must be a readable database whose chunk IDs exactly match
+    the bundle's manifest, and it must not carry a foreign ownership marker.
+    Only then are the ownership marker and the manifest's instance id
+    written. Arbitrary directories are never adopted blindly.
+    """
+
+    config = load_config(bundle_dir)
+
+    with maintenance_lock(config.bundle_dir, command="adopt"):
+        manifest = load_manifest(config.manifest_path)
+        if not config.storage_directory.is_dir():
+            raise StateError(
+                f"adopt: storage directory {config.storage_directory} does not "
+                f"exist; nothing to adopt"
+            )
+        if not any(config.storage_directory.iterdir()):
+            raise StateError(
+                f"adopt: storage directory {config.storage_directory} is empty; "
+                f"nothing to adopt — run 'haai-rag build' instead"
+            )
+
+        manifest_instance_id = manifest.get("instance_id")
+        if not isinstance(manifest_instance_id, str) or not manifest_instance_id:
+            manifest_instance_id = None
+        status, marker_id = inspect_marker(config.storage_directory)
+        if status == "invalid":
+            raise StateError(
+                f"adopt: storage directory {config.storage_directory} has an "
+                f"unreadable ownership marker; not adopting — inspect it manually"
+            )
+        if status == "present":
+            if manifest_instance_id is not None and marker_id == manifest_instance_id:
+                return AdoptReport(
+                    bundle_dir=str(config.bundle_dir),
+                    storage_directory=str(config.storage_directory),
+                    manifest_path=str(config.manifest_path),
+                    instance_id=marker_id or "",
+                    documents=len(manifest["documents"]),
+                    chunks=sum(
+                        entry["num_chunks"]
+                        for entry in manifest["documents"].values()
+                    ),
+                    already_owned=True,
+                )
+            raise StateError(
+                f"adopt: storage directory {config.storage_directory} carries an "
+                f"ownership marker that does not match this bundle's manifest; "
+                f"not adopting — it may belong to another RAG instance"
+            )
+
+        store, stored = _open_and_verify_consistency(config, manifest)
+
+        instance_id = manifest_instance_id or new_instance_id()
+        write_marker(config.storage_directory, instance_id)
+        updated_manifest = dict(manifest)
+        updated_manifest["instance_id"] = instance_id
+        updated_manifest["updated_at"] = utc_now()
+        write_manifest_atomic(config.manifest_path, updated_manifest)
+
+    return AdoptReport(
+        bundle_dir=str(config.bundle_dir),
+        storage_directory=str(config.storage_directory),
+        manifest_path=str(config.manifest_path),
+        instance_id=instance_id,
+        documents=len(manifest["documents"]),
+        chunks=len(stored["ids"]),
+    )
+
+
+def _open_and_verify_consistency(
+    config: Config, manifest: dict[str, Any]
+) -> tuple[VectorStore, dict[str, Any]]:
+    """Open the storage and verify it exactly matches the manifest.
+
+    Refuses before opening when the directory does not look like a ChromaDB
+    database, so adoption never creates database files inside an unrelated
+    directory.
+    """
+
+    if not (config.storage_directory / "chroma.sqlite3").exists():
+        raise StateError(
+            f"adopt: storage at {config.storage_directory} does not contain a "
+            f"readable database (no chroma.sqlite3); not adopting — if this is "
+            f"not a RAG database, point storage.directory elsewhere"
+        )
+    store = VectorStore(config.storage_directory)
+    stored = store.fetch_all()
+    stored_ids = set(stored["ids"])
+    manifest_ids = {
+        chunk_id
+        for entry in manifest["documents"].values()
+        for chunk_id in entry["chunk_ids"]
+    }
+    if stored_ids != manifest_ids:
+        raise StateError(
+            f"adopt: storage at {config.storage_directory} does not match the "
+            f"manifest ({len(stored_ids)} chunks stored, {len(manifest_ids)} "
+            f"recorded); not adopting — verify the bundle with "
+            f"'haai-rag status'"
+        )
+    return store, stored
 
 
 def status(bundle_dir: str | Path) -> StatusReport:
@@ -657,6 +861,21 @@ def status(bundle_dir: str | Path) -> StatusReport:
     )
     report.compatibility, report.compatibility_detail = _compare_compatibility(
         config, manifest
+    )
+    manifest_instance_id = manifest.get("instance_id")
+    if isinstance(manifest_instance_id, str) and manifest_instance_id:
+        report.instance_id = manifest_instance_id
+    if not (config.storage_directory / "chroma.sqlite3").exists():
+        # Never open a non-database directory: the ChromaDB client would
+        # create files inside it. Report without side effects instead.
+        report.ownership = "not_a_database"
+        report.consistency_detail = (
+            f"storage directory {config.storage_directory} does not contain a "
+            f"readable database (no chroma.sqlite3)"
+        )
+        return report
+    report.ownership = describe_ownership(
+        config.storage_directory, report.instance_id
     )
 
     try:

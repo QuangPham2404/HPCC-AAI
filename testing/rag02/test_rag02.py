@@ -562,5 +562,33 @@ class StoragePathSafetyTests(unittest.TestCase):
             (self.bundle / "chroma_link").unlink()
 
 
+class OwnershipMarkerTests(unittest.TestCase):
+    """Final follow-up: build establishes generated-state ownership."""
+
+    def test_build_writes_marker_and_matching_manifest_id(self):
+        bundle = copy_fixture("bundle_beta")
+        build(bundle)
+        marker = json.loads(
+            (bundle / "chroma_data" / ".haai_ownership.json").read_text()
+        )
+        manifest = json.loads((bundle / "manifest.json").read_text())
+        self.assertEqual(marker["marker_version"], 1)
+        self.assertTrue(marker["instance_id"])
+        self.assertEqual(marker["instance_id"], manifest["instance_id"])
+
+        fetched = open_store(bundle).fetch_all()
+        self.assertTrue(fetched["ids"])
+
+    def test_empty_storage_directory_initialized_safely(self):
+        bundle = copy_fixture("bundle_beta")
+        (bundle / "chroma_data").mkdir()
+        (bundle / "chroma_data" / ".keep").unlink(missing_ok=True)
+        report = build(bundle)
+        self.assertEqual(report.documents_indexed, 2)
+        marker = bundle / "chroma_data" / ".haai_ownership.json"
+        self.assertTrue(marker.is_file())
+        self.assertEqual(open_store(bundle).count(), report.chunks_created)
+
+
 if __name__ == "__main__":
     unittest.main()
