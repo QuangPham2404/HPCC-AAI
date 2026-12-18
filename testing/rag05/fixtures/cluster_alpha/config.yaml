@@ -1,0 +1,11 @@
+name: alpha
+
+# Service settings for the RAG-05 MCP server (all optional; defaults are
+# loopback binding, port 8000, endpoint /mcp).
+service:
+  host: 127.0.0.1
+  port: 8021
+  endpoint: /mcp
+
+retrieval:
+  top_k: 3

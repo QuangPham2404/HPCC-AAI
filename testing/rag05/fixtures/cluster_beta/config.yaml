@@ -1,0 +1,15 @@
+name: beta
+
+# Distinct service settings and admin-controlled retrieval settings for the
+# second independent instance (different port, endpoint and top_k, plus a
+# distance threshold so explicit empty results are observable; 1.7 is a
+# deliberate cutoff for this synthetic corpus: relevant queries measure
+# ~1.1-1.7 squared L2, off-corpus queries >= ~1.76).
+service:
+  host: 127.0.0.1
+  port: 8022
+  endpoint: /knowledge
+
+retrieval:
+  top_k: 2
+  distance_threshold: 1.7

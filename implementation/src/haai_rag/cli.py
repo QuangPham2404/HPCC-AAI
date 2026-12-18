@@ -5,7 +5,8 @@ state from its bundle; sync incrementally reconciles it with the current
 documents; rebuild regenerates it from scratch (recovery and incompatible
 changes); status reports maintenance state read-only; search runs a
 read-only semantic retrieval (the local test harness for the RAG-04
-pipeline; serve follows with remote MCP exposure in RAG-05).
+pipeline); serve runs the query-only MCP server exposing retrieve_docs over
+Streamable HTTP (RAG-05).
 
 Exit codes: 0 success; 1 operational failure (including maintenance-lock
 conflicts and retrieval state errors); 2 invalid configuration, usage or
@@ -80,6 +81,31 @@ def _build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="print the structured result contract as JSON",
+    )
+
+    serve_parser = subparsers.add_parser(
+        "serve",
+        help="run the query-only MCP server (Streamable HTTP) for a bundle",
+    )
+    add_bundle(serve_parser, "knowledge bundle directory to serve")
+    serve_parser.add_argument(
+        "--host",
+        default=None,
+        metavar="HOST",
+        help=(
+            "override service.host for this invocation (default: the bundle's "
+            "configured host, loopback if unset)"
+        ),
+    )
+    serve_parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        metavar="PORT",
+        help=(
+            "override service.port for this invocation (default: the bundle's "
+            "configured port, 8000 if unset)"
+        ),
     )
 
     return parser
@@ -166,7 +192,12 @@ def _print_status(report) -> None:
         print(f"    instance : {report.instance_id}")
     print(f"  lock       : {'HELD' if report.lock_held else 'free'}")
     if report.lock_info:
-        print(f"    {report.lock_info}")
+        info = report.lock_info
+        print(
+            f"    holder: kind={info.get('kind', 'maintenance')}, "
+            f"command={info.get('command')}, host={info.get('host')}, "
+            f"pid={info.get('pid')}, started={info.get('started')}"
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -264,6 +295,15 @@ def main(argv: list[str] | None = None) -> int:
                 if len(preview) > 100:
                     preview = preview[:97] + "..."
                 print(f"     {preview}")
+            return 0
+        if args.command == "serve":
+            from .serve import serve
+
+            try:
+                serve(args.bundle, host=args.host, port=args.port)
+            except KeyboardInterrupt:
+                pass
+            print("service stopped; serving lock released", flush=True)
             return 0
     except InvalidQueryError as exc:
         print(f"error: {exc}", file=sys.stderr)

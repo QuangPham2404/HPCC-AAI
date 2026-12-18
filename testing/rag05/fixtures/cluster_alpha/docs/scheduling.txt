@@ -1,0 +1,23 @@
+AlphaGrid Job Scheduling Guide
+
+All compute work on the AlphaGrid cluster is submitted through the asubmit
+command. Interactive development sessions use alogin instead. Job scripts are
+plain text files listing resource requests followed by the program to run.
+
+The maximum walltime for any job on AlphaGrid is 8 hours. Longer simulations
+must use checkpointing and restart chains. Jobs exceeding the walltime limit
+are terminated by the scheduler and reported with state TIMEOUT.
+
+GPU nodes on AlphaGrid are requested with the --accelerator flag, for example
+asubmit --accelerator=2 for two accelerators per node. Accelerator requests
+are accounted per accelerator-hour and require membership of the project
+group gpu-users.
+
+Priority on AlphaGrid is computed from fair-share usage over the last 30 days,
+job size and waiting time. Small jobs (below 16 cores) are backfilled
+aggressively, so splitting large parameter sweeps into small independent jobs
+usually starts sooner than one large job.
+
+To inspect the queue, run astat -u $USER. To hold a pending job, use ahold
+<jobid>; to release it again, arelease <jobid>. Cancelled jobs disappear from
+the queue immediately, and their partial output is kept for seven days.

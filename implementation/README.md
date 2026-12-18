@@ -82,6 +82,9 @@ my-cluster-rag/
 | `retrieval.strategy` | `semantic` | only supported strategy (effective from RAG-04) |
 | `retrieval.top_k` | `5` | results per query (effective from RAG-04) |
 | `retrieval.distance_threshold` | `null` | optional Chroma distance cutoff, disabled by default (effective from RAG-04) |
+| `service.host` | `127.0.0.1` | MCP server bind address (effective from RAG-05); loopback by default — bind elsewhere only on an approved, restricted network path (no authentication in the PoC) |
+| `service.port` | `8000` | MCP server port (effective from RAG-05) |
+| `service.endpoint` | `/mcp` | MCP Streamable HTTP endpoint path (effective from RAG-05) |
 
 Unsupported selectors, unknown keys, wrong types and invalid ranges are rejected with explicit errors; there is no silent fallback. Storage-path safety rules (see below) are enforced at the same point. Editing files in the bundle never triggers indexing — all maintenance is explicit (RAG-DESIGN.md §5.3).
 
@@ -102,6 +105,7 @@ implementation/.venv/bin/haai-rag status --bundle /path/to/my-cluster-rag
 | `status` | Read-only report: state, document/chunk counts, manifest↔index consistency, pending changes, configuration compatibility, ownership, retrieval settings, lock state. Never mutates, never instantiates the embedding function (no model downloads). |
 | `adopt` | Take verified ownership of a pre-ownership-tracking database (adoption procedure; see storage-path safety and ownership below). |
 | `search` | Read-only semantic retrieval (the local test entry for the RAG-04 pipeline): embeds the query with the same default MiniLM space used at ingestion and returns the nearest stored chunks. `--json` prints the structured result contract. |
+| `serve` | Run the query-only MCP server (RAG-05): Streamable HTTP, exactly one tool `retrieve_docs(query)`, bound to one bundle for the process lifetime. Optional `--host`/`--port` override `service.*` for this invocation. Ctrl-C/SIGTERM stops it gracefully and releases the serving lock. |
 
 ### Semantic retrieval interface (RAG-04)
 
@@ -134,6 +138,25 @@ Structured result contract (`SearchResponse.to_dict()`, stable for the future `r
 
 RAG-05 initializes the instance with `Retriever(bundle_dir)` and wraps `retriever.search(query)` — retrieval itself needs no reimplementation.
 
+### Remote MCP service (RAG-05)
+
+`haai-rag serve` exposes one instance's knowledge base to remote agent clients over MCP Streamable HTTP (RAG-DESIGN.md §7, §8):
+
+```bash
+implementation/.venv/bin/haai-rag serve --bundle /path/to/my-cluster-rag
+# optional per-invocation overrides (config.yaml stays authoritative):
+implementation/.venv/bin/haai-rag serve --bundle /path/to/my-cluster-rag --port 8001
+```
+
+- **Tool contract:** exactly one tool, `retrieve_docs(query: str)`, returning the structured chunks of `Retriever.search` (`query` + `results` with `text`, `source`, `chunk_id`, `distance`, `page`) — both as MCP structured content and JSON text. No admin, mutation or configuration tools; the input schema accepts only `query` (extra arguments are rejected, not ignored), and Top-K/threshold/instance selection are administrator-configured only.
+- **Effective endpoint:** printed at startup (default `http://127.0.0.1:8000/mcp`; configured through the bundle's `service` section). Bind failures and port conflicts exit with code 1 and a clear message. A non-loopback bind prints an explicit warning (the PoC has no authentication — never expose it publicly).
+- **Lifecycle:** native foreground process with ordinary user permissions — no container, daemon supervisor or separate mandatory configuration file. Start: `serve`; stop: Ctrl-C or `SIGTERM` (graceful, releases the serving lock, exit 0); restart: run `serve` again. Configuration/service changes apply only after an explicit restart; retrieval- and service-only changes never require reindexing.
+- **Readiness:** before serving, ownership, manifest, indexing compatibility, manifest↔index consistency and interrupted-rebuild leftovers are validated (fail closed with the corrective admin action; nothing is auto-built/adopted/synced/recovered).
+- **Maintenance boundary:** the server holds the bundle's maintenance lock (`.haai-maintenance.lock`, `kind: serving`) for its whole lifetime — atomically mutually exclusive with `build`/`sync`/`rebuild`/`adopt` and with a second server on the same bundle, in both directions. Serving locks are never evicted because of age; a holder on the same host that is provably dead (PID gone or reused) is recovered automatically, anything else fails closed with manual-recovery instructions (`rm <bundle>/.haai-maintenance.lock` after verifying no process serves the bundle — the documented crash recovery for a hard-killed server).
+- **Agreed workflow:** stop → edit documents/configuration → `sync`/`rebuild` → `status`/validate → restart. No hot reload, no concurrent database mutation, brief downtime expected.
+- **Client registration** (OpenCode, Streamable HTTP `url` type; SSH-forward `127.0.0.1` reaches a remote server): see [testing/rag05/README.md](../testing/rag05/README.md) for the configuration snippet, the independent smoke client and the PRACE remote-check procedure.
+- **Plug-and-play instances:** one bundle + one `serve` process per cluster (distinct `service` settings/ports); same unchanged code, independent databases, locks and endpoints. Stopping or maintaining one instance never affects another.
+
 Compatibility rules (RAG-DESIGN.md §5.2): changing `ingestion.chunking.*` makes `sync` reindex all documents; a different embedding model in persisted state versus configuration is rejected with an explicit rebuild requirement; retrieval-only settings (`retrieval.*`) never trigger re-embedding.
 
 Exit codes: 0 success; 1 operational failure (including maintenance-lock conflicts); 2 invalid configuration/usage.
@@ -162,12 +185,12 @@ haai-rag adopt  --bundle ./my-cluster-rag    # verified adoption (see below)
 
 #### Maintenance safety and coordination
 
-- All mutating commands hold an exclusive per-bundle lock file (`.haai-maintenance.lock` in the bundle root) while running; overlapping maintenance on the same instance is refused with the holder's identity. Locks older than one hour are treated as stale (e.g. left by a killed job) and are broken with a warning. Separate bundles lock independently.
+- All mutating commands hold an exclusive per-bundle lock file (`.haai-maintenance.lock` in the bundle root) while running; overlapping maintenance on the same instance is refused with the holder's identity. Separate bundles lock independently.
 - `sync` records every intended chunk ID **before** inserting it and protects the whole mutation sequence including the final manifest write: any failure — including a mid-batch insertion failure or a manifest-write failure after successful database writes — rolls back every mutation (partially inserted chunks removed, previously deleted chunks restored **with their original embeddings**), so the last valid database and manifest survive byte-identical.
 - `rebuild` builds into a staging directory, swaps it in, **verifies** the swapped database (chunk count and staged manifest) and only then commits the new manifest with an atomic replace. The previous database is kept aside as `chroma_data.rebuild-old` until the commit succeeds; any failure during staging, the swap, verification or the manifest replacement restores the previous valid database and manifest, and an incomplete recovery preserves the backup with precise instructions. Leftovers from an interrupted rebuild (e.g. a killed job) are reconciled at the next rebuild start: if the commit never happened the previous database is restored, if it did the stale backup is discarded.
 - `sync` refuses to run when the manifest and index disagree, or when a document's rollback data cannot be captured — it tells you to run `rebuild` instead of silently healing inconsistent state.
 - After a `rebuild`, any process that still holds the old database open must reopen it (the CLI does; long-running consumers follow the stop → maintain → restart lifecycle of RAG-DESIGN.md §8.2).
-- The maintenance lock is the coordination boundary for the future MCP server (RAG-05): `haai_rag.locks.is_locked(bundle_dir)` reports whether maintenance holds an instance, so serving can refuse during maintenance.
+- The bundle lock is the coordination boundary between maintenance and the MCP server (RAG-05): every mutating command holds it while running, and `haai-rag serve` holds it as the live service (`kind: serving`) for its whole lifetime, so serving and maintenance are mutually exclusive in both directions. Overlapping maintenance on the same instance is refused with the holder's identity; maintenance locks older than one hour are treated as stale (e.g. left by a killed job) and are broken with a warning, while serving locks are never evicted because of age.
 
 #### Typical maintenance workflow
 
@@ -192,8 +215,9 @@ implementation/src/haai_rag/
   ingest.py       # discovery, load/chunk helpers, ownership-aware cleanup and the build operation
   maintenance.py  # sync, rebuild, status and adopt operations
   ownership.py    # generated-state ownership marker (instance identity)
-  locks.py        # per-instance maintenance lock (RAG-05 coordination boundary)
+  locks.py        # per-instance bundle lock (maintenance + serving, RAG-05 boundary)
   retrieve.py     # read-only semantic retrieval pipeline (RAG-04)
+  serve.py        # query-only MCP server over Streamable HTTP (RAG-05)
   cli.py          # haai-rag command-line interface
   errors.py       # typed error hierarchy
 ```

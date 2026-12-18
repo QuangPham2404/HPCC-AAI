@@ -6,6 +6,13 @@ file; unspecified settings inherit infrastructure defaults. Relative paths in
 the configuration resolve against the bundle directory, never the caller's
 working directory.
 
+The same file configures documents, storage, ingestion, retrieval and — since
+RAG-05 — the MCP service settings (``service.host``, ``service.port``,
+``service.endpoint``) with safe defaults (loopback binding, conventional
+``/mcp`` endpoint). Service and retrieval settings are read-only for query
+clients; only the administrator edits them, and applying them requires an
+explicit service restart (never reindexing).
+
 Only the approved baseline selections are supported; unsupported selectors are
 rejected with clear errors instead of silently falling back.
 """
@@ -42,13 +49,22 @@ _DEFAULT_RETRIEVAL_STRATEGY = "semantic"
 _DEFAULT_TOP_K = 5
 _DEFAULT_DISTANCE_THRESHOLD: float | None = None
 
-_TOP_LEVEL_KEYS = {"name", "documents", "storage", "ingestion", "retrieval"}
+# Service settings (RAG-05): safe defaults — loopback binding and the
+# conventional MCP Streamable HTTP endpoint. Retrieval and service settings
+# live in the same unified per-bundle configuration file; a bundle without a
+# config.yaml works through these defaults.
+_DEFAULT_SERVICE_HOST = "127.0.0.1"
+_DEFAULT_SERVICE_PORT = 8000
+_DEFAULT_SERVICE_ENDPOINT = "/mcp"
+
+_TOP_LEVEL_KEYS = {"name", "documents", "storage", "ingestion", "retrieval", "service"}
 _DOCUMENTS_KEYS = {"directory", "formats"}
 _STORAGE_KEYS = {"directory", "backend"}
 _INGESTION_KEYS = {"chunking", "embedding", "batch_size"}
 _CHUNKING_KEYS = {"strategy", "size", "overlap"}
 _EMBEDDING_KEYS = {"model"}
 _RETRIEVAL_KEYS = {"strategy", "top_k", "distance_threshold"}
+_SERVICE_KEYS = {"host", "port", "endpoint"}
 
 
 @dataclass(frozen=True)
@@ -70,6 +86,9 @@ class Config:
     retrieval_strategy: str
     top_k: int
     distance_threshold: float | None
+    service_host: str = _DEFAULT_SERVICE_HOST
+    service_port: int = _DEFAULT_SERVICE_PORT
+    service_endpoint: str = _DEFAULT_SERVICE_ENDPOINT
 
     @property
     def manifest_path(self) -> Path:
@@ -80,6 +99,13 @@ class Config:
             "strategy": self.retrieval_strategy,
             "top_k": self.top_k,
             "distance_threshold": self.distance_threshold,
+        }
+
+    def service_settings(self) -> dict[str, Any]:
+        return {
+            "host": self.service_host,
+            "port": self.service_port,
+            "endpoint": self.service_endpoint,
         }
 
 
@@ -123,6 +149,25 @@ def _relative_path(value: Any, key: str, bundle_dir: Path) -> Path:
     if not path.is_absolute():
         path = bundle_dir / path
     return path
+
+
+def _port(value: Any, key: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ConfigError(f"'{key}' must be an integer, got {value!r}")
+    if not 1 <= value <= 65535:
+        raise ConfigError(f"'{key}' must be between 1 and 65535, got {value}")
+    return value
+
+
+def _endpoint(value: Any, key: str) -> str:
+    if not isinstance(value, str) or not value.startswith("/"):
+        raise ConfigError(f"'{key}' must be an absolute path starting with '/', got {value!r}")
+    if len(value) < 2 or any(ch.isspace() for ch in value) or "?" in value or "#" in value:
+        raise ConfigError(
+            f"'{key}' must be a plain path segment like '/mcp' (no whitespace, "
+            f"query or fragment), got {value!r}"
+        )
+    return value
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -316,6 +361,18 @@ def load_config(bundle_dir: str | Path) -> Config:
             )
         threshold = float(threshold)
 
+    service = _section(data, "service")
+    _reject_unknown(service, _SERVICE_KEYS, "'service'")
+    service_host = service.get("host", _DEFAULT_SERVICE_HOST)
+    if not isinstance(service_host, str) or not service_host.strip():
+        raise ConfigError(
+            f"'service.host' must be a non-empty string, got {service_host!r}"
+        )
+    service_port = _port(service.get("port", _DEFAULT_SERVICE_PORT), "service.port")
+    service_endpoint = _endpoint(
+        service.get("endpoint", _DEFAULT_SERVICE_ENDPOINT), "service.endpoint"
+    )
+
     _validate_state_paths(
         bundle, documents_directory, storage_directory, bundle / MANIFEST_FILENAME
     )
@@ -336,4 +393,7 @@ def load_config(bundle_dir: str | Path) -> Config:
         retrieval_strategy=retrieval_strategy,
         top_k=top_k,
         distance_threshold=threshold,
+        service_host=service_host,
+        service_port=service_port,
+        service_endpoint=service_endpoint,
     )

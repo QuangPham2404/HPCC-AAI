@@ -1,0 +1,25 @@
+BetaFlow Queue and Workload Guide
+
+The BetaFlow cluster runs a different scheduler than most HPC systems: jobs
+are expressed as workflow definitions and submitted with bsubmit. A workflow
+groups dependent steps, and the scheduler places each step on the cheapest
+partition that satisfies its resource label.
+
+The maximum walltime of a single workflow step on BetaFlow is 2 hours. Whole
+workflows may run much longer because steps can chain and retry. A step that
+fails twice is suspended and its state is preserved for inspection with
+binspect.
+
+Partitions on BetaFlow: serial (up to 48 cores per step), fat (512 gigabytes
+of memory or more) and vector (wide SIMD accelerators). Choose partition
+labels in the workflow header; the scheduler never moves a running step
+between partitions.
+
+Fairness on BetaFlow is enforced per research group by a token bucket: each
+group earns tokens proportional to its allocation and spends tokens per
+core-second. Groups that exhaust their tokens wait in the throttled state
+until tokens refill, which happens continuously at the allocation rate.
+
+For status, bstatus shows workflows, steps and token balances. Logs of a
+finished step are streamed to the group's log store and are searchable with
+bgrep for 30 days.

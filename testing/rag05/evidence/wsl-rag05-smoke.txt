@@ -1,0 +1,108 @@
+$ haai-rag build --bundle alpha
+built knowledge state for bundle /tmp/opencode/ev/alpha
+  documents indexed : 3
+  chunks created    : 6
+  storage           : /tmp/opencode/ev/alpha/chroma_data
+  manifest          : /tmp/opencode/ev/alpha/manifest.json
+  duration          : 0.60s 
+
+$ haai-rag serve --bundle alpha   (separate process, Streamable HTTP)
+$ mcp_smoke_client.py --url http://127.0.0.1:8021/mcp --query 'how do I request GPU nodes'
+=== HAAI RAG-05 MCP smoke client -> http://127.0.0.1:8021/mcp ===
+[PASS] initialize — server=haai-rag:alpha
+[PASS] tool discovery advertises exactly retrieve_docs — tools=['retrieve_docs']
+[PASS] tool schema accepts only 'query' — properties=['query']
+[PASS] retrieve_docs call
+[PASS] structured result contract — 3 result(s)
+[PASS] result fields (text/source/chunk_id/distance/page)
+[PASS] empty query rejected with understandable error — Error executing tool retrieve_docs: query must be a non-empty, non-whitespace string
+[PASS] wrong-typed argument rejected
+[PASS] unsupported extra argument (top_k override) rejected
+[PASS] attempted admin tool call rejected
+ALL SMOKE CHECKS PASSED
+
+$ kill -TERM <server>   (graceful stop)
+haai-rag serve: MCP knowledge service for alpha
+  bundle    : /tmp/opencode/ev/alpha
+  endpoint  : http://127.0.0.1:8021/mcp  (Streamable HTTP)
+  retrieval : top_k=3, distance_threshold=None
+  state     : ownership verified, 3 document(s), 6 chunk(s)
+  stop      : Ctrl-C or SIGTERM (graceful; releases the serving lock)
+                             session manager                                    
+                             started                                            
+                    INFO     Created new          streamable_http_manager.py:330
+                             transport with                                     
+                             session ID:                                        
+                             ed1911dffdef434f8621                               
+                             eb942e15756d                                       
+                    INFO     Processing request of type            server.py:733
+                             ListToolsRequest                                   
+                    INFO     Processing request of type            server.py:733
+                             CallToolRequest                                    
+                             CallToolRequest                                    
+                    INFO     Processing request of type            server.py:733
+                             CallToolRequest                                    
+                    INFO     Processing request of type            server.py:733
+                             CallToolRequest                                    
+                    INFO     Processing request of type            server.py:733
+                             CallToolRequest                                    
+                    WARNING  Tool 'rebuild_database' not listed,   server.py:494
+                             no validation will be performed                    
+                    INFO     Terminating session:         streamable_http.py:831
+                             ed1911dffdef434f8621eb942e15                       
+                             756d                                               
+                    ERROR    Error in standalone SSE      streamable_http.py:775
+                             writer                                             
+                             ╭─ Traceback (most recent ─╮                       
+                             │ /home/stvnpham/HPCC/HAAI │                       
+                             │ /HPCC-AAI/implementation │                       
+                             │ /.venv/lib/python3.12/si │                       
+                             │ te-packages/mcp/server/s │                       
+                             │ treamable_http.py:765 in │                       
+                             │ standalone_sse_writer    │                       
+                             │                          │                       
+                             │    762 │   │   │   │     │                       
+                             │    763 │   │   │   │   a │                       
+                             │    764 │   │   │   │   │ │                       
+                             │ ❱  765 │   │   │   │   │ │                       
+                             │    766 │   │   │   │   │ │                       
+                             │    767 │   │   │   │   │ │                       
+                             │    768 │   │   │   │   │ │                       
+                             │                          │                       
+                             │ /home/stvnpham/HPCC/HAAI │                       
+                             │ /HPCC-AAI/implementation │                       
+                             │ /.venv/lib/python3.12/si │                       
+                             │ te-packages/anyio/abc/_s │                       
+                             │ treams.py:37 in          │                       
+                             │ __anext__                │                       
+                             │                          │                       
+                             │    34 │                  │                       
+                             │    35 │   async def __an │                       
+                             │    36 │   │   try:       │                       
+                             │ ❱  37 │   │   │   return │                       
+                             │    38 │   │   except End │                       
+                             │    39 │   │   │   raise  │                       
+                             │    40                    │                       
+                             │                          │                       
+                             │ /home/stvnpham/HPCC/HAAI │                       
+                             │ /HPCC-AAI/implementation │                       
+                             │ /.venv/lib/python3.12/si │                       
+                             │ te-packages/anyio/stream │                       
+                             │ s/memory.py:141 in       │                       
+                             │ receive                  │                       
+                             │                          │                       
+                             │   138 │   │   │   │   re │                       
+                             │   139 │   │   │   except │                       
+                             │   140 │   │   │   │   if │                       
+                             │ ❱ 141 │   │   │   │   │  │                       
+                             │   142 │   │   │   │   el │                       
+                             │   143 │   │   │   │   │  │                       
+                             │   144                    │                       
+                             ╰──────────────────────────╯                       
+                             ClosedResourceError                                
+                    INFO     StreamableHTTP       streamable_http_manager.py:168
+                             session manager                                    
+                             shutting down                                      
+service stopped; serving lock released
+server exit code: 0
+serving lock released: True
