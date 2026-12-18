@@ -8,7 +8,7 @@
 ## 1. Operating model
 
 - **GitHub is the source of truth** for HAAI source code, branches, commits, and task documentation.
-- **Local WSL is the development workspace.** Coding agents make and verify code changes there, following the assigned `TASK/` file and root [AGENTS.md](../AGENTS.md).
+- **Local WSL is the development workspace.** Coding agents make changes and run applicable local checks there, following the assigned `TASK/` file and root [AGENTS.md](../AGENTS.md). Commit and successfully push task-scoped changes to GitHub before synchronizing code to PRACE for testing, if needed. PRACE tests are optional unless required by the task or necessary to verify its acceptance criteria.
 - **PRACE cluster is a remote test target.** Access uses key-based SSH with the `ssh prace-login` alias. **[Verified]** this alias lands in the **user-facing Slurm login pod** (a Kubernetes-managed container), not the physical login node host and not a shell on any compute node. Everything in this workflow happens inside that pod, or inside Slurm jobs submitted from it.
 - **Use file synchronization, not Git on the cluster.** **[Verified]** `git` is absent from the login pod (reconfirmed 18 December 2026). `rsync` is also absent (see §3), so synchronization uses `scp`/`sftp`/`tar` over SSH.
 - Work in an isolated, user-owned test directory under the cluster account's `$HOME`. Never write to production, shared deployment paths, or `/apps` (read-only for users).
@@ -41,35 +41,41 @@ All items below were established by direct inspection of the login pod through `
 
 Cluster-internal identifiers (account names, node names, addresses) are deliberately kept out of this public document; the agent finds them in its own SSH configuration and session output.
 
-## 3. Synchronization procedure (local WSL → cluster)
+## 3. Commit, push and synchronize (local WSL → GitHub → PRACE cluster, if needed)
 
-**[Verified]** `rsync` cannot be used (the remote binary is missing, so the protocol handshake fails before any transfer). **[Verified]** `scp`, `sftp` and `tar` over SSH are available on both ends. **[Proposed]** the following procedure — it uses only verified mechanisms but involves writing to the remote filesystem, so executing it requires task-level authorization.
+**[Verified]** `rsync` cannot be used (the remote binary is missing, so the protocol handshake fails before any transfer). **[Verified]** `scp`, `sftp` and `tar` over SSH are available on both ends. **[Proposed]** the following procedure — the transfer tools are available, but the complete archive-and-transfer procedure has not yet been exercised and involves writing to the remote filesystem, so executing it requires task-level authorization.
 
-Sync **only the files the task needs** (typically `implementation/`, the relevant `testing/` files, and configuration), never the whole repository. Exclude Git metadata, secrets, virtual environments, caches, generated databases/indexes, and task/progress documentation that has no role on the cluster.
+**GitHub checkpoint (required before any PRACE synchronization):** Review and stage only the assigned task's changes; commit them locally and push to the intended GitHub branch. Record the intended SHA (`COMMIT=$(git rev-parse HEAD)`), confirm the push succeeded, and compare that SHA with the intended GitHub remote branch (`git ls-remote origin refs/heads/<branch>`). Do not sync if the push fails or the commit cannot be verified on GitHub. Never force-push or bypass branch protections. If PRACE testing is unnecessary, skip synchronization and remote execution entirely.
 
-**Recommended: tar over SSH with full replacement of the remote test tree.** A full replacement (rather than incremental overwrite) is what prevents stale files and mixed local/remote state:
+Sync **only the files the task needs** (typically `implementation/`, the relevant `testing/` files, and configuration), never the whole repository. Select paths from the pushed commit, not from the working tree. Review the selected archive contents before transfer; omit Git metadata, secrets, virtual environments, caches, generated databases/indexes, and task/progress documentation that has no role on the cluster, even if accidentally tracked. Stop if any required test input is uncommitted or sensitive; handle cluster-specific private input separately within the authorized test scope.
+
+**Recommended: archive the pushed commit, then transfer over SSH with full replacement of the remote test tree.** A full replacement (rather than incremental overwrite) prevents stale files and mixed local/remote state. The following is a proposed procedure, not an exercised end-to-end transfer. Replace the example path placeholders with task-specific tracked paths.
 
 ```bash
-# 1. From the local repository root, record the exact state being synced (see §5)
-git rev-parse HEAD > /tmp/haai-state
-git status --porcelain >> /tmp/haai-state   # empty unless the tree is dirty
+# 1. From the local repository root, AFTER the successful push and remote SHA check above:
+# COMMIT must be the SHA recorded and verified above; do not recompute from a later HEAD.
+SYNC_DIR=$(mktemp -d)
+printf '%s\n' "$COMMIT" > "$SYNC_DIR/haai-state"
 
-# 2. Replace the remote test tree in one pass (user-owned directory only)
-tar czf - --exclude='.git' --exclude='.venv' --exclude='__pycache__' \
-    --exclude='*.pyc' --exclude='.env' \
-    implementation/ testing/<needed-files> <config-files> \
-  | ssh prace-login 'rm -rf ~/haai-test && mkdir -p ~/haai-test && tar xzf - -C ~/haai-test'
+# 2. Build and inspect an archive from that exact committed snapshot.
+git archive --format=tar.gz "$COMMIT" implementation/ testing/<needed-files> <config-files> > "$SYNC_DIR/haai.tar.gz"
+tar -tzf "$SYNC_DIR/haai.tar.gz"
+# Proceed only after successful archive creation and review for sensitive content.
 
-# 3. Attach the state stamp (run after step 2)
-scp /tmp/haai-state prace-login:~/haai-test/.haai-state
+# 3. Replace the remote test tree ONLY if authorized, idle and safe to replace.
+ssh prace-login 'rm -rf ~/haai-test && mkdir -p ~/haai-test && tar xzf - -C ~/haai-test' < "$SYNC_DIR/haai.tar.gz"
+
+# 4. Attach the state stamp ONLY after successful extraction.
+scp "$SYNC_DIR/haai-state" prace-login:~/haai-test/.haai-state
 ```
 
 Notes:
 
-- `rm -rf ~/haai-test` is confined to the user-owned test directory; never point it anywhere else, and never run it while a job from another task is using the tree. If concurrent use is a concern, sync to a fresh timestamped directory instead and record its path.
-- `scp -r`/`sftp put -r` are workable alternatives for small, flat updates, but they do not remove stale files; if used, stale-file risk must be handled by the state stamp (§5) and by the test scope.
-- Do not copy remote edits back into the local source. The GitHub repository is authoritative; the cluster holds an ephemeral test copy.
-- Pulling results back works the same way in reverse: `scp 'prace-login:haai-test/slurm-*.out' .` (remote-shell glob, flat directory) or `sftp` with `get -r` for a whole tree.
+- Prefer a fresh task-specific test directory if the existing tree might contain active jobs, evidence, or files from another task. The example `rm -rf ~/haai-test` is permitted only for an explicitly authorized replacement of that dedicated, disposable, user-owned tree; check the destination and active jobs first. Never delete unrelated data. Substitute the actual chosen directory consistently throughout this workflow.
+- `scp`/`sftp` are alternatives for transferring the archive built from the pushed commit, not for syncing arbitrary working-tree files. Extract into an empty test tree to prevent stale files.
+- Never sync uncommitted implementation or tests, even if the working tree contains other changes. `git archive` takes only the verified commit; the state stamp records that commit, not merely a description of a dirty tree.
+- Do not copy remote edits back into the local source. GitHub is authoritative; the cluster holds a disposable test copy.
+- Pulling results back works in reverse: `scp 'prace-login:haai-test/slurm-*.out' .` or `sftp` with `get -r` for a whole tree.
 
 ## 4. Remote execution and testing
 
@@ -96,7 +102,7 @@ cat > ~/haai-test/run-tests.sh <<'EOF'
 cd "$SLURM_SUBMIT_DIR"
 <test-command>
 EOF
-sbatch ~/haai-test/run-tests.sh
+cd ~/haai-test && sbatch run-tests.sh
 
 # Status and results (from the login pod):
 squeue --me
@@ -127,28 +133,28 @@ Keep the venv **inside the test tree** so it is removed with the tree on the nex
 
 ## 6. Verifying the tested code is the intended code
 
-Before running any remote test, and again when recording evidence, verify the remote state stamp (§3, step 1/3) matches the local commit:
+Before running any remote test, and again when recording evidence, verify the remote state stamp (§3, steps 1 and 4) matches the exact commit successfully pushed to GitHub and selected for synchronization:
 
 ```bash
 # Remote, before testing:
 cat ~/haai-test/.haai-state
 # Local, for comparison:
-git rev-parse HEAD && git status --porcelain
+printf '%s\n' "$COMMIT"   # use the commit recorded at synchronization
 ```
 
-A dirty tree must be reflected in the stamp (the `git status --porcelain` lines are part of the stamp file). For stronger verification, the sync step can also ship a `sha256sum` manifest of the synced files and the test procedure can start with `sha256sum -c .haai-manifest`. Evidence records (task Progress Report) should quote the stamp contents. If the stamp does not match the intended state, re-sync before testing; never debug a mismatch by editing remote files.
+The stamp identifies the committed snapshot, not the working tree. It is a provenance record, not proof of file integrity by itself. For stronger verification, generate a `sha256sum` manifest from the extracted local archive, transfer it with the snapshot, and verify using `sha256sum -c .haai-manifest` before testing. Evidence records (task Progress Report) should quote the pushed commit SHA, GitHub branch and remote stamp. If the stamp does not match the intended pushed commit, re-sync before testing; never debug a mismatch by editing remote files.
 
 ## 7. Agent procedure
 
-1. **Read the task and design.** Follow `AGENTS.md`, the assigned `TASK/` file, `PROGRESS.md`, and the relevant approved design. A task assignment does not implicitly authorize remote execution or file transfer; obtain explicit scope for PRACE testing.
-2. **Inspect before syncing.** Confirm the local repository root and current commit; confirm the remote destination is user-owned; check `sinfo` (node states) and the tool list (§2) before planning transfers or jobs.
-3. **Implement locally.** Keep source changes under `implementation/` and test artifacts under `testing/` when applicable. Prefer local unit tests before remote tests; keep dependency pins Python-3.9-compatible.
-4. **Synchronize selectively** per §3, with the state stamp. There is no dry-run for `tar | ssh`; preview the file list locally first (e.g. `tar cf /dev/null -v implementation/ …` prints the files it would include).
-5. **Prepare the remote environment** per §5 (venv + dependencies) — once per full replacement of the test tree.
-6. **Test remotely** per §4, within the authorized test scope and the partition limits. Do not run sustained compute on the login pod; do not use `sudo` (unavailable and out of scope); do not install anything outside the user-owned test tree.
-7. **Collect evidence.** Record commands, host (login pod vs job node), the state stamp, job IDs, `sacct` output, and result/log paths. Pull logs back with `scp`/`sftp`.
-8. **Iterate.** Fix locally, re-sync (full replacement), retest. Remote files are never the fix location.
-9. **Handover.** Update the assigned task's Progress Report and `PROGRESS.md` per `AGENTS.md`; distinguish verified results from unrun checks. Commit/push only when specifically authorized.
+1. **Read the task and design.** Follow `AGENTS.md`, the assigned `TASK/` file, `PROGRESS.md`, and the relevant approved design. A task assignment does not implicitly authorize remote execution or file transfer; obtain explicit scope for PRACE testing where needed.
+2. **Implement locally.** Keep source changes under `implementation/` and test artifacts under `testing/` when applicable. Run applicable local checks; keep dependency pins Python-3.9-compatible if PRACE compatibility is needed.
+3. **Commit and push to GitHub.** Review and commit task-scoped changes, push to the intended branch, and verify the pushed commit SHA per §3. This is an implementation checkpoint, not a claim that cluster testing has passed. If the task prohibits pushing or the branch is unclear, stop before synchronization.
+4. **Decide whether PRACE testing is needed.** If not, skip steps 5–8 and proceed to handover. If required but not authorized, record the blocker. Otherwise confirm the remote destination is user-owned; check `sinfo` and required tools (§2).
+5. **Synchronize selectively** per §3, using only the pushed snapshot, with the state stamp. Inspect the archive file list before transfer.
+6. **Prepare the remote environment** per §5 (venv + dependencies) — once per full replacement of the test tree.
+7. **Test remotely** per §4, within the authorized test scope and partition limits. Verify the state stamp (§6); do not run sustained compute on the login pod, use `sudo`, or install outside the user-owned test tree.
+8. **Collect evidence.** Record commands, host (login pod vs job node), pushed commit SHA, state stamp, job IDs, `sacct` output, and result/log paths. Pull logs back with `scp`/`sftp`. If fixes are needed, return to step 2: implement locally → commit and push → synchronize the new pushed commit → retest. Remote files are never the fix location.
+9. **Handover.** Update the assigned task's Progress Report and `PROGRESS.md` per `AGENTS.md`; distinguish verified results from unrun checks. Commit and push the task-scoped handover records, subject to the same branch and task restrictions. A documentation-only handover does not require another PRACE sync or test; record the exact implementation commit tested.
 
 ## 8. Agent boundaries
 
@@ -163,7 +169,7 @@ A dirty tree must be reflected in the stamp (the `git status --porcelain` lines 
 
 | Item | Status | Next action |
 | --- | --- | --- |
-| Push-direction transfer (steps 2–3 of §3) | **[Proposed]**, mechanisms verified, not exercised (would modify remote `$HOME`) | Run once when a task authorizes cluster testing |
+| Push-direction transfer (steps 3–4 of §3) | **[Proposed]**, mechanisms verified, not exercised (would modify remote `$HOME`) | Run once when a task authorizes cluster testing |
 | Remote venv + dependency install (§5) | **[Proposed]**, `ensurepip`/PyPI reachability verified | Run once under an authorized task; record versions installed |
 | Real `sbatch`/`srun` test with HAAI code | **[Proposed]**; only a trivial `hostname` job was run | First implementation task defines the test command |
 | GPU nodes availability | **[Unresolved]** — all three drained since 17 Dec 2026 | Cluster operator action; check `sinfo` before GPU work |
