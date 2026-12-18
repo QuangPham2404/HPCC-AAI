@@ -133,3 +133,22 @@ Completion requires all applicable checks above to pass, including actual PRACE 
 
 - **Next action:** project-lead review/acceptance of RAG-01, then prepare RAG-02 (initial ingestion and storage) — RAG-02 agents recreate the environment with `bash implementation/setup-env.sh` and extend dependencies through `pyproject.toml` + `uv lock` as described in `implementation/README.md`.
 - **Project-lead acceptance:** Pending.
+
+### Follow-up (project-lead review, 18 December 2026)
+
+Addressed the three review findings; no changes to the approved architecture, dependency stack or the original Implementation Instructions above.
+
+1. **DEVELOPMENT-WORKFLOW.md updated with verified RAG-01 findings:** uv + managed CPython 3.12 is now the documented standard environment (§5, replacing the superseded system-3.9 venv+pip proposal — the system interpreter cannot run the MCP SDK at all); the archive-transfer, environment-recreation and Slurm-testing procedures are marked **[Verified]** with measured timings; the ≈2346 MiB-per-CPU memory cap and the `SLURM_SUBMIT_DIR` batch-script path requirement are recorded (§4); the OPEN table now lists only unresolved items.
+2. **`testing/rag01/smoke-job.sh` corrected:** the script now explicitly requests `#SBATCH -c 2` for its `--mem=4G` allocation (2 × 2346 MiB ≥ 4096 MiB), so the documented submission command `sbatch -A <project> testing/rag01/smoke-job.sh` works without extra resource flags; `implementation/README.md` states the script's self-contained resource requests.
+3. **Exact-commit synchronization reinforced:** the workflow now requires the transfer archive to be generated with `git archive` directly from the verified pushed commit — never from the working tree, even when it appears clean (RAG-01's first sync used a working-tree `tar`; corrected here and re-verified end-to-end).
+
+**Follow-up verification (executed):**
+
+- Local: `bash -n` on all three scripts; local smoke re-run — all checks pass, `uv pip check` clean.
+- Corrections committed and pushed as **d8c1423** (`d8c1423e38c07c61a8ea3d42c70b208b9a518064`); remote SHA verified via `git ls-remote`.
+- Synced **d8c1423** to PRACE using `git archive` (archive contents inspected: only required tracked files), full replacement of `~/haai-rag01-test`, remote state stamp verified equal to the pushed SHA before testing.
+- Environment recreated (`uv sync --locked`), login-pod smoke: all 6 checks ok, 113 packages compatible.
+- Corrected Slurm smoke rerun with the documented command: **job 3120 COMPLETED 0:0** (5 s, 134 MB peak; all checks ok in `smoke-job.out`).
+- Evidence: [prace-followup-gitarchive-smoke.txt](../testing/rag01/evidence/prace-followup-gitarchive-smoke.txt).
+
+**Status after follow-up:** Complete (agent-verified, including the review corrections); project-lead acceptance still **Pending**. Tested SHAs: 1550aaa, 6559d26 (original), **d8c1423** (follow-up corrections). Remaining issues: unchanged open items (GPU nodes drained; `mcp>=1,<2` revisit at RAG-05; home-quota value inferred only; service-hosting policy undecided).

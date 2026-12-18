@@ -1,0 +1,61 @@
+# RAG-01 follow-up (project-lead review) — exact-commit sync and corrected smoke job, 18 December 2026
+
+# Sanitized ($HOME, host and account names genericized). Follow-up to the RAG-01
+# review: (1) transfer archive must be generated with git archive from the verified
+# pushed commit, never from the working tree; (2) the Slurm smoke script must
+# request CPUs matching its memory; (3) DEVELOPMENT-WORKFLOW.md updated with the
+# verified RAG-01 findings.
+
+## Exact-commit synchronization (corrected procedure)
+
+# Local, after push d8c1423 and remote SHA verification (git ls-remote match):
+$ COMMIT=$(git rev-parse HEAD)        # d8c1423e38c07c61a8ea3d42c70b208b9a518064
+$ git archive --format=tar.gz "$COMMIT" \
+    implementation/ testing/rag01/smoke_env.py testing/rag01/run_smoke.sh \
+    testing/rag01/smoke-job.sh > haai.tar.gz
+$ tar -tzf haai.tar.gz                # inspected: only the required tracked files
+implementation/ ... (pyproject.toml, uv.lock, setup-env.sh, .python-version, README)
+testing/rag01/smoke_env.py
+testing/rag01/run_smoke.sh
+testing/rag01/smoke-job.sh
+
+$ ssh prace-login 'rm -rf ~/haai-rag01-test && mkdir -p ~/haai-rag01-test \
+    && tar xzf - -C ~/haai-rag01-test' < haai.tar.gz
+$ scp haai-state prace-login:~/haai-rag01-test/.haai-state
+
+# Remote stamp verification before testing:
+$ cat ~/haai-rag01-test/.haai-state
+d8c1423e38c07c61a8ea3d42c70b208b9a518064
+
+## Environment recreation and login-pod smoke (SHA d8c1423)
+
+$ bash implementation/setup-env.sh           # uv sync --locked from the committed uv.lock
+env recreated
+$ bash testing/rag01/run_smoke.sh
+login-pod smoke: PASSED (all 6 checks ok; uv pip check: 113 packages compatible)
+
+## Corrected Slurm smoke job
+
+# smoke-job.sh now carries "#SBATCH -c 2" for its --mem=4G request (cluster caps
+# job memory at ~2346 MiB per CPU). Submission uses the documented command with
+# only the project account:
+$ sbatch -A <project> testing/rag01/smoke-job.sh
+Submitted batch job 3120
+
+# smoke-job.out (worker node): identical JSON result, all 6 checks ok.
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: implementation/.venv
+Checked 113 packages in 151ms
+All installed packages are compatible
+
+$ sacct -u $USER -o JobID,JobName%22,Partition,State,ExitCode,Elapsed,MaxRSS
+3118  haai-rag01-smoke  debug  FAILED     127:0  00:00:01      2524K   # pre-fix (BASH_SOURCE paths)
+3119  haai-rag01-smoke  debug  COMPLETED   0:0   00:00:05    156988K   # fix 6559d26, -c 2 on CLI
+3120  haai-rag01-smoke  debug  COMPLETED   0:0   00:00:05    134436K   # corrected script, -c 2 self-contained
+
+## Result
+
+The corrected procedure is verified end-to-end: push → remote SHA check → git
+archive from the verified commit → selective full-replacement transfer → state
+stamp → environment recreation → login-pod smoke → Slurm job 3120 COMPLETED
+with the documented submission command.
