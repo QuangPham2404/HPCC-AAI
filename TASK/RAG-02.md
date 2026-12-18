@@ -120,3 +120,11 @@ Failures encountered and resolved: (1) chromadb 1.5.5's built-in MiniLM function
 RAG-03 reuses: `ingest.discover_documents` / `load_document_chunks` (same loaders/splitter/embedding), `manifest.py` (hashes, chunk IDs, `compatibility_relevant()` for compatibility checks), `store.VectorStore` (add/delete/fetch for incremental updates), `config.py` (validation), and the `bundle/manifest.json` + `bundle/<storage>/` state layout documented in `implementation/README.md`.
 
 **Project-lead acceptance:** Pending (agent verification complete).
+
+### Follow-up (project-lead review, 18 December 2026): storage-path safety
+
+The review asked for validation that database storage can never overlap the document directory or bundle root, that resolved paths (including symlinks) cannot target unrelated directories or another instance's database, and that invalid configurations fail before any destructive operation.
+
+**Correction (commit 96dafc4):** `config.load_config` now validates the resolved state paths at configuration load time — `documents.directory` and `storage.directory` must resolve inside the bundle (rejecting absolute paths, `..` escapes and symlink escapes); `storage.directory` must not be the bundle root, must not collide with `manifest.json`, and must not overlap the documents directory in either direction (equal, containing or contained). As defense in depth, `ingest.remove_generated_path` verifies every path removed by build/rebuild cleanup is instance-owned generated state inside the bundle.
+
+**Verification:** 11 new regression tests in `test_rag02.py` (`StoragePathSafetyTests`): bundle-root/equal/containing/contained storage, manifest collision, documents outside the bundle, absolute storage and `..` escape, storage and documents symlink escapes against a decoy directory holding another "instance's" files (decoy verified untouched after every rejection), and a legitimate inside-bundle symlinked storage still building successfully. All rejections happen at config load with CLI exit 2 and no state written. Suites: 36/36 local and PRACE job 3126 (exact commit 96dafc4, state stamp verified). Evidence: [testing/rag03/evidence/wsl-followup-suite.txt](../testing/rag03/evidence/wsl-followup-suite.txt), [prace-followup-summary.txt](../testing/rag03/evidence/prace-followup-summary.txt).

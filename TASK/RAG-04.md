@@ -112,3 +112,7 @@ None.
 - Known PRACE constraint for the hosting decision: compute nodes have no outbound model-CDN access (pre-warmed cache lives in `$HOME`), and persistent user-service policy on the login pod remains unresolved (DEVELOPMENT-WORKFLOW §9).
 
 **Project-lead acceptance:** Pending (agent verification complete).
+
+### Follow-up (project-lead review, 18 December 2026): regression verification
+
+The retrieval pipeline itself was unchanged by the review follow-up (corrections were confined to RAG-03 maintenance safety and RAG-02 configuration validation; the public `Retriever`/`search` interface is untouched). The full RAG-04 suite was rerun as regression against corrected commit 96dafc4: 21/21 locally and on PRACE (job 3126, state stamp verified), alongside the corrected RAG-03 (30/30) and RAG-02 (36/36) suites. Evidence: [testing/rag03/evidence/prace-followup-summary.txt](../testing/rag03/evidence/prace-followup-summary.txt).
