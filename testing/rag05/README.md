@@ -92,16 +92,18 @@ synced tree: `cd ~/haai-rag05-test && sbatch -A <project> testing/rag05/prace-jo
 
 ## OpenCode MCP registration (client side)
 
-Register the remote endpoint in the local OpenCode configuration
-(`opencode.json`, project or global) using the Streamable HTTP URL type —
-requires an OpenCode version with `url`-type MCP support:
+Register the remote endpoint in an OpenCode configuration (`opencode.json`,
+project-level or global) using the `remote` type for Streamable HTTP —
+verified with OpenCode 1.18.35 (`type: "remote"` plus `enabled` are required
+by its config schema):
 
 ```json
 {
   "mcp": {
     "haai-rag-alpha": {
-      "type": "url",
-      "url": "http://127.0.0.1:8021/mcp"
+      "type": "remote",
+      "url": "http://127.0.0.1:8021/mcp",
+      "enabled": true
     }
   }
 }
@@ -109,8 +111,9 @@ requires an OpenCode version with `url`-type MCP support:
 
 With the SSH forward active, `http://127.0.0.1:8021/mcp` reaches the remotely
 hosted service; the tunnel command and the exact URL must match the server's
-effective endpoint. OpenCode discovers `retrieve_docs` automatically; the
-agent-mediated demonstration belongs to RAG-06.
+effective endpoint. Verify with `opencode mcp list` (shows `connected`) —
+OpenCode discovers `retrieve_docs` automatically. The agent-mediated
+demonstration belongs to RAG-06.
 
 ## Adding another cluster instance (plug-and-play)
 
