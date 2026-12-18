@@ -8,17 +8,17 @@
 
 ## 1. Weekly roadmap
 
-Use this table as the main development map. Complete the work in order and review the milestone at the end of each week. Update the status column as work progresses: ☐ Not started · ◐ In progress · ☑ Complete · ⚠ Blocked.
+Use this table as the main development map. Complete the work in order and review the milestone at the end of each week. Update the status column as work progresses: ☐ Not started · ◐ In progress · ☑ Complete · ⚠ Blocked · Deferred (intentionally postponed).
 
 | Period | Focus | Main activities | Exit milestone | Status |
 | --- | --- | --- | --- | --- |
-| **Week 1 — 14–20 Dec** | Investigation, learning, architecture and implementation preparation | Study AMD and AskALCF; learn unfamiliar concepts through their implementations; decide what to reuse; establish technical architecture; prepare task files and a lightweight agent-development workflow. | **M1:** Ready to delegate implementation. | ☐ |
+| **Week 1 — 14–20 Dec** | Investigation, learning, architecture and implementation preparation | Study AMD; learn unfamiliar concepts through its implementation; decide what to reuse; establish technical architecture; prepare task files and a lightweight agent-development workflow. AskALCF investigation deferred. | **M1:** Ready to delegate implementation. | ☑ |
 | **Week 2 — 21–27 Dec** | Layer 1 development | Implement RAG, skills and software tools according to the agreed architecture. Test components incrementally. | **M2:** Functional and independently tested foundation. | ☐ |
 | **Week 3 — 28 Dec–3 Jan** | Harness and application development | Build the lightweight support harness and integrate Layer 1 into a working user assistant. Test as development progresses. | **M3:** End-to-end assistant operational on the test cluster. | ☐ |
 | **Week 4 — 4–10 Jan** | System testing, reporting and buffer | Verify the complete system, resolve issues, document results and prepare the senior update. | **M4:** Validated PoC and report ready. | ☐ |
 | **11 Jan 2027** | Senior update | Send a progress update covering the implementation, demonstration evidence, validation results, limitations and next steps. | **M5:** Update sent to senior. | ☐ |
 
-**Planning rule:** Week 1 is planned in more detail because it determines the technical approach. The detailed engineering tasks for Weeks 2–4 will be established at the end of Week 1, not before the reference investigation. The weekly objectives and milestones are the guide in the meantime.
+**Planning rule:** Week 1 is complete as of 18 December 2026 (project-lead readiness decision). Establish detailed engineering tasks incrementally, starting with the [RAG implementation plan](planning/RAG_IMPLEMENTATION_PLAN.md); retain the weekly objectives and milestones as the overall guide.
 
 ## 2. Week 1 — Investigation, learning, design and implementation preparation
 
@@ -36,24 +36,24 @@ Learning is guided by actual engineering problems, not by an exhaustive independ
 
 | ID | Task | What to investigate / do | Expected outcome | Status |
 | --- | --- | --- | --- | --- |
-| W1.1 | Understand the reference architecture | Start with [AMD HPC Assistant](https://github.com/silogen/hpc-assistant). Map its overall architecture, repository structure and agent-to-infrastructure interaction. | Understand how the system fits together and locate the relevant implementation components. | ☐ |
-| W1.2 | Investigate AMD knowledge infrastructure | Inspect available RAG backends, document ingestion/indexing, retrieval and knowledge MCP integration. Learn the relevant RAG concepts as encountered. | Understand the knowledge pipeline and identify reusable components or design patterns. | ☐ |
-| W1.3 | Investigate AMD skills | Inspect generic and site-specific skills, references, discovery and installation mechanisms. Learn the relevant context and skills engineering concepts as encountered. | Understand how procedural guidance is organized, loaded and adapted across facilities. | ☐ |
-| W1.4 | Investigate AMD software tools | Inspect the HPC MCP bridge, tool definitions, execution mechanisms, site configuration, permission boundaries and tests. Learn the relevant MCP and tool engineering concepts as encountered. | Understand how structured cluster access works and what can be adapted for HAAI. | ☐ |
-| W1.5 | Investigate AskALCF | Study the [official documentation](https://docs.alcf.anl.gov/support/get-help/askalcf/), [research publication](https://sc26.supercomputing.org/proceedings/workshops/workshop_pages/ws_hust123.html), [benchmark repository](https://github.com/argonne-lcf/askalcf-benchmarks) and any available implementation artifacts. Focus on RAG, live operations MCP, orchestration and answer evaluation. | Understand its support architecture and identify available software or architectural patterns. | ☐ |
-| W1.6 | Assess component reuse | For each relevant component, decide whether it is a candidate to adopt, adapt or build. Record source locations, suitability, limitations, licensing and adaptation effort. Consult supporting references from IDEA.md only where useful. | A concrete reference assessment that guides design decisions. | ☐ |
+| W1.1 | Understand the reference architecture | Start with [AMD HPC Assistant](https://github.com/silogen/hpc-assistant). Map its overall architecture, repository structure and agent-to-infrastructure interaction. | Understand how the system fits together and locate the relevant implementation components. | ☑ |
+| W1.2 | Investigate AMD knowledge infrastructure | Inspect available RAG backends, document ingestion/indexing, retrieval and knowledge MCP integration. Learn the relevant RAG concepts as encountered. | Understand the knowledge pipeline and identify reusable components or design patterns. | ☑ |
+| W1.3 | Investigate AMD skills | Inspect generic and site-specific skills, references, discovery and installation mechanisms. Learn the relevant context and skills engineering concepts as encountered. | Understand how procedural guidance is organized, loaded and adapted across facilities. | ☑ |
+| W1.4 | Investigate AMD software tools | Inspect the HPC MCP bridge, tool definitions, execution mechanisms, site configuration, permission boundaries and tests. Learn the relevant MCP and tool engineering concepts as encountered. | Understand how structured cluster access works and what can be adapted for HAAI. | ☑ |
+| W1.5 | Investigate AskALCF | Study the [official documentation](https://docs.alcf.anl.gov/support/get-help/askalcf/), [research publication](https://sc26.supercomputing.org/proceedings/workshops/workshop_pages/ws_hust123.html), [benchmark repository](https://github.com/argonne-lcf/askalcf-benchmarks) and any available implementation artifacts. Focus on RAG, live operations MCP, orchestration and answer evaluation. | Understand its support architecture and identify available software or architectural patterns. | Deferred |
+| W1.6 | Assess component reuse | For each relevant component, decide whether it is a candidate to adopt, adapt or build. Record source locations, suitability, limitations, licensing and adaptation effort. Consult supporting references from IDEA.md only where useful. | A concrete reference assessment that guides design decisions. | ☑ |
 
-AskALCF's complete production source availability is not yet established. Use its available code, documentation and publications without assuming that unpublished components are reusable. Record unresolved questions explicitly.
+**AskALCF (W1.5): deferred to further implementation.** Its complete production source availability is not yet established. Revisit available code, documentation and publications later, particularly for evaluation and self-improvement after the baseline PoC. Do not treat this investigation as completed.
 
 ### Stage 2 — Technical architecture and design
 
 | ID | Task | What to decide / do | Expected outcome | Status |
 | --- | --- | --- | --- | --- |
-| W1.7 | Understand the test environment | Establish the test cluster's available scheduler, access conditions, documentation and relevant user-level operations. | Known development environment and constraints. | ☐ |
-| W1.8 | Discuss component selection | Review Stage 1 findings and decide what existing functionality to adopt, adapt or build. | Agreed component choices and rationale. | ☐ |
-| W1.9 | Design Layer 1 | Define the technical architecture of RAG, the Skills Library, software tools, interfaces and cluster-specific resources. | Detailed foundation design with clear responsibilities and boundaries. | ☐ |
-| W1.10 | Design the initial application | Define how the lightweight support harness consumes the foundation, manages context, selects capabilities, grounds answers and respects permissions. | Coherent end-to-end PoC architecture. | ☐ |
-| W1.11 | Define verification and PoC scope | Identify essential support scenarios and how to independently verify component functionality, integration, safety and portability. | Agreed acceptance criteria and bounded PoC scope. | ☐ |
+| W1.7 | Understand the test environment | Establish the test cluster's available scheduler, access conditions, documentation and relevant user-level operations. | Known development environment and constraints. | ☑ |
+| W1.8 | Discuss component selection | Review Stage 1 findings and decide what existing functionality to adopt, adapt or build. | Agreed component choices and rationale. | ☑ |
+| W1.9 | Design Layer 1 | Define the technical architecture of RAG, the Skills Library, software tools, interfaces and cluster-specific resources. | Detailed foundation design with clear responsibilities and boundaries. | ☑ |
+| W1.10 | Design the initial application | Define how the lightweight support harness consumes the foundation, manages context, selects capabilities, grounds answers and respects permissions. | Coherent end-to-end PoC architecture. | ☑ |
+| W1.11 | Define verification and PoC scope | Identify essential support scenarios and how to independently verify component functionality, integration, safety and portability. | Agreed acceptance criteria and bounded PoC scope. | ☑ |
 
 Keep the architecture cluster-agnostic and application-independent. The test cluster is the first implementation environment, not the permanent target. Do not add privileged cluster diagnostics, routine health-monitoring deployment or self-improvement to the baseline PoC.
 
@@ -63,14 +63,14 @@ Prepare a simple workflow for implementation delegation. The workflow should be 
 
 | ID | Task | What to decide / do | Expected outcome | Status |
 | --- | --- | --- | --- | --- |
-| W1.12 | Establish repository structure | Decide the initial code, test and documentation organization according to the agreed architecture. | Simple, implementation-ready repository layout. | ☐ |
-| W1.13 | Establish documentation rules | Decide which documents are authoritative, where architecture decisions and reference findings are recorded, and when implementation agents must update documentation. | Clear and lightweight documentation conventions. | ☐ |
-| W1.14 | Establish agent operating boundaries | Define what coding agents can decide independently, what modifications are permitted, and when they must escalate architectural decisions. | Clear delegation and review workflow. | ☐ |
-| W1.15 | Establish TASK files | Decide the task-file format and organization; define objectives, architectural context, references, boundaries, acceptance criteria and verification evidence. | Task specifications ready for implementation delegation. | ☐ |
-| W1.16 | Finalize detailed Weeks 2–4 plans | Break the agreed architecture into implementation and testing tasks, establish dependencies and sequence the work within the weekly milestones. | A concrete execution plan based on the Week 1 findings. | ☐ |
-| W1.17 | Review implementation readiness | Check that reference choices, architecture, task files and verification criteria are sufficiently clear for coding agents to begin. | **M1 — Implementation readiness.** | ☐ |
+| W1.12 | Establish repository structure | Decide the initial code, test and documentation organization according to the agreed architecture. | Simple, implementation-ready repository layout. | ☑ |
+| W1.13 | Establish documentation rules | Decide which documents are authoritative, where architecture decisions and reference findings are recorded, and when implementation agents must update documentation. | Clear and lightweight documentation conventions. | ☑ |
+| W1.14 | Establish agent operating boundaries | Define what coding agents can decide independently, what modifications are permitted, and when they must escalate architectural decisions. | Clear delegation and review workflow. | ☑ |
+| W1.15 | Establish TASK files | Decide the task-file format and organization; define objectives, architectural context, references, boundaries, acceptance criteria and verification evidence. | Task specifications ready for implementation delegation. | ☑ |
+| W1.16 | Finalize detailed Weeks 2–4 plans | Break the agreed architecture into implementation and testing tasks, establish dependencies and sequence the work within the weekly milestones. | A concrete execution plan based on the Week 1 findings. | ☑ |
+| W1.17 | Review implementation readiness | Check that reference choices, architecture, task files and verification criteria are sufficiently clear for coding agents to begin. | **M1 — Implementation readiness.** | ☑ |
 
-The actual filenames and repository structure beyond the existing IDEA.md, README.md and PLAN.md will be decided during this stage. Do not create a large collection of empty planning documents prematurely.
+**M1 review (18 December 2026):** Week 1 is marked complete for implementation readiness, with W1.5 deferred by the project lead. This is a milestone-level decision, not evidence that all later component designs or investigations are finalized: refine skills, tools, harness and their detailed tasks when those workstreams begin. The approved RAG baseline and first task are ready; see [RAG-DESIGN.md](planning/design/RAG-DESIGN.md) and [RAG_IMPLEMENTATION_PLAN.md](planning/RAG_IMPLEMENTATION_PLAN.md).
 
 ## 3. Week 2 — Layer 1 development
 
@@ -78,7 +78,7 @@ The actual filenames and repository structure beyond the existing IDEA.md, READM
 
 **Objective:** Implement the shared foundation and verify its components incrementally.
 
-The table below is a high-level execution map. Detailed tasks, ordering, dependencies and technical decisions will be filled in after Week 1.
+The table below is a high-level execution map. RAG stages and dependencies are recorded in [RAG_IMPLEMENTATION_PLAN.md](planning/RAG_IMPLEMENTATION_PLAN.md); detailed tasks for other workstreams will be defined when their design is ready.
 
 | ID | Workstream | Target outcome | Status |
 | --- | --- | --- | --- |
@@ -163,4 +163,4 @@ The review is a decision point, not a commitment to begin ARISE on a particular 
 
 ---
 
-**Immediate next step:** W1.1 — inspect the AMD HPC Assistant architecture and repository, then work through its infrastructure component by component.
+**Immediate next step:** Assign [RAG-01 — Environment and Dependency Setup](TASK/RAG-01.md) to the implementation agent. Follow [DEVELOPMENT-WORKFLOW.md](workflow/DEVELOPMENT-WORKFLOW.md); RAG implementation has not started.
