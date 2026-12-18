@@ -1,0 +1,11 @@
+[project]
+name = "haai-rag-environment"
+version = "0.1.0"
+description = "HAAI RAG PoC 1 baseline dependency environment"
+requires-python = ">=3.12"
+dependencies = [
+    "chromadb==1.5.5",
+    "langchain-community==0.4.1",
+    "langchain-text-splitters>=1.0",
+    "mcp>=1,<2",
+]
