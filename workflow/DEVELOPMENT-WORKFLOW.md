@@ -1,6 +1,6 @@
 # HAAI — Development Workflow (PRACE cluster)
 
-**Status:** Environment-validated 18 December 2026 through read-only cluster checks plus one trivial scheduler job. Commands and facts marked **[Verified]** were executed or observed on that date; **[Inferred]** items are supported by evidence but not directly tested; **[Proposed]** items are recommendations pending authorization; **[Unresolved]** items need a decision or owner action.
+**Status:** Environment-validated 18 December 2026 through read-only cluster checks; synchronization, environment setup and remote testing were exercised end-to-end during RAG-01 and its project-lead-review follow-up (same day). Commands and facts marked **[Verified]** were executed or observed on that date; **[Inferred]** items are supported by evidence but not directly tested; **[Proposed]** items are recommendations pending authorization; **[Unresolved]** items need a decision or owner action.
 **Scope:** Rapid, user-space development and PoC testing. This is **not** the official deployment process.
 **Source repository:** [HPCC-AAI](https://github.com/QuangPham2404/HPCC-AAI).
 **Companion:** [DEPLOYMENT-WORKFLOW.md](DEPLOYMENT-WORKFLOW.md).
@@ -43,13 +43,13 @@ Cluster-internal identifiers (account names, node names, addresses) are delibera
 
 ## 3. Commit, push and synchronize (local WSL → GitHub → PRACE cluster, if needed)
 
-**[Verified]** `rsync` cannot be used (the remote binary is missing, so the protocol handshake fails before any transfer). **[Verified]** `scp`, `sftp` and `tar` over SSH are available on both ends. **[Proposed]** the following procedure — the transfer tools are available, but the complete archive-and-transfer procedure has not yet been exercised and involves writing to the remote filesystem, so executing it requires task-level authorization.
+**[Verified]** `rsync` cannot be used (the remote binary is missing, so the protocol handshake fails before any transfer). **[Verified]** `scp`, `sftp` and `tar` over SSH are available on both ends. **[Verified]** the archive-and-transfer procedure below was exercised end-to-end during RAG-01 and its follow-up (the follow-up used `git archive` from the verified pushed commit). Executing it still requires task-level authorization because it writes to the remote filesystem.
 
 **GitHub checkpoint (required before any PRACE synchronization):** Review and stage only the assigned task's changes; commit them locally and push to the intended GitHub branch. Record the intended SHA (`COMMIT=$(git rev-parse HEAD)`), confirm the push succeeded, and compare that SHA with the intended GitHub remote branch (`git ls-remote origin refs/heads/<branch>`). Do not sync if the push fails or the commit cannot be verified on GitHub. Never force-push or bypass branch protections. If PRACE testing is unnecessary, skip synchronization and remote execution entirely.
 
 Sync **only the files the task needs** (typically `implementation/`, the relevant `testing/` files, and configuration), never the whole repository. Select paths from the pushed commit, not from the working tree. Review the selected archive contents before transfer; omit Git metadata, secrets, virtual environments, caches, generated databases/indexes, and task/progress documentation that has no role on the cluster, even if accidentally tracked. Stop if any required test input is uncommitted or sensitive; handle cluster-specific private input separately within the authorized test scope.
 
-**Recommended: archive the pushed commit, then transfer over SSH with full replacement of the remote test tree.** A full replacement (rather than incremental overwrite) prevents stale files and mixed local/remote state. The following is a proposed procedure, not an exercised end-to-end transfer. Replace the example path placeholders with task-specific tracked paths.
+**Recommended: `git archive` the pushed commit, then transfer over SSH with full replacement of the remote test tree.** A full replacement (rather than incremental overwrite) prevents stale files and mixed local/remote state. **The archive must be generated directly from the verified pushed commit with `git archive`; never archive the working tree, even when it appears clean** — a clean-looking tree is not proof of committed content (RAG-01's first sync used a working-tree `tar` at a clean, pushed HEAD; the follow-up corrected this to `git archive`, and the working-tree path is now disallowed).
 
 ```bash
 # 1. From the local repository root, AFTER the successful push and remote SHA check above:
@@ -83,14 +83,16 @@ Notes:
 
 - Every job names the project account (`-A <project>`); a user without an association cannot run jobs.
 - Always pass `--mem`: the cluster's own examples warn that a job without an explicit memory request can consume the whole node's budget.
+- **[Verified]** job memory is capped per CPU on the `cpu`/`debug` partitions (≈2346 MiB per CPU; a `-c 1 --mem=4G` request was rejected with "at most 2346 MiB per CPU on CPU nodes"). Request matching CPUs (e.g. `-c 2` with `--mem=4G`) or lower the memory.
+- **[Verified]** `sbatch` copies the batch script to a spool directory and executes it from there: resolve repository paths from `SLURM_SUBMIT_DIR` (the submission directory), never from the script's own location (`BASH_SOURCE`) — a `BASH_SOURCE`-based script failed with exit 127 in RAG-01 (job 3118; fixed and passed as job 3119).
 - Partition time limits: `cpu` 24 h, `debug` 30 min. Use `debug` for quick iterations, `cpu` for longer runs.
-- Output files (`slurm-<jobid>.out` and anything the script writes) land in the submission directory; retrieve them with `scp`/`sftp`.
+- Output files (`slurm-<jobid>.out`, `#SBATCH -o` targets and anything the script writes) land in the submission directory; retrieve them with `scp`/`sftp`.
 
-**[Proposed]** minimal test loop once file transfer is authorized:
+**[Verified]** minimal test loop (exercised in RAG-01, commit-pinned sync + Slurm job):
 
 ```bash
 # One-shot synchronous run (from the login pod, inside ~/haai-test):
-srun -A <project> -p debug -t 10 --mem=4G bash -lc 'cd ~/haai-test && <test-command>'
+srun -A <project> -p debug -c 2 -t 10 --mem=4G bash -lc 'cd ~/haai-test && <test-command>'
 
 # Or a batch script:
 cat > ~/haai-test/run-tests.sh <<'EOF'
@@ -115,21 +117,14 @@ GPU tests additionally need `-p gpu` (or `debug` with `--gres=gpu:1`), and are *
 
 ## 5. Python environment and dependencies
 
-**[Verified]** facts that constrain the environment:
+**[Verified]** the system Python 3.9 in the login pod **cannot run the HAAI baseline** (RAG-01 evidence): the official MCP SDK (`mcp`) has no installable distribution for 3.9, and the LangChain side resolves only to the superseded 0.3.x line rather than the approved 1.x/0.4.x pins. Do not build HAAI environments on the system interpreter.
 
-- Only Python 3.9.25 exists in the pod (no 3.10/3.11/3.12). Local WSL development may use a newer Python, so **dependency pins must be 3.9-compatible** (or the project must provide its own interpreter — none is currently available).
-- `python3 -m venv` and `ensurepip` (pip 21.3.1) work; the system interpreter has no `pip` module, so a venv is the standard way to get pip.
-- PyPI is reachable from the pod.
-- The `python/3.9` module is the same interpreter with `python`/`python3` on `PATH`.
+**[Verified] Standard HAAI environment (RAG-01 selection, used consistently on WSL and PRACE): uv + uv-managed CPython 3.12.**
 
-**[Proposed]** (modifies the remote filesystem — pending task-level authorization):
-
-```bash
-ssh prace-login 'python3 -m venv ~/haai-test/.venv && ~/haai-test/.venv/bin/pip install -r ~/haai-test/requirements.txt'
-# then run tests with ~/haai-test/.venv/bin/python
-```
-
-Keep the venv **inside the test tree** so it is removed with the tree on the next full replacement, and **exclude it from syncs in both directions**. Home-quota budgeting (§2, ~20 GiB hard) must cover the venv, the code, and any generated vector databases.
+- `bash implementation/setup-env.sh` performs the whole setup without privileges: it installs uv from the official installer if missing (`~/.local/bin`), installs the managed CPython 3.12 if missing (`~/.local/share/uv`), and recreates `implementation/.venv` strictly from the committed lockfile (`uv sync --locked`). Measured on PRACE: ~15 s cold, ~3 s with a warm uv cache; venv ≈ 460 MiB.
+- The dependency specification is `implementation/pyproject.toml` with the full resolution in `implementation/uv.lock`; add or update dependencies with `uv lock` (+ `uv lock --upgrade-package <name>`) then `uv sync --locked`, committing both files together. Consistency: `uv pip check --python implementation/.venv/bin/python`. Full instructions: [implementation/README.md](../implementation/README.md).
+- Environments are created **natively on each host**; never copy `.venv` between hosts, and exclude it from syncs in both directions. Dependency pins must be compatible with the declared interpreter (Python 3.12). PyPI is reachable from the login pod.
+- Keep home-quota budgeting in mind (§2, ~20 GiB hard): venv + managed interpreter + uv cache ≈ 1 GiB, plus any generated databases.
 
 ## 6. Verifying the tested code is the intended code
 
@@ -147,11 +142,11 @@ The stamp identifies the committed snapshot, not the working tree. It is a prove
 ## 7. Agent procedure
 
 1. **Read the task and design.** Follow `AGENTS.md`, the assigned `TASK/` file, `PROGRESS.md`, and the relevant approved design. A task assignment does not implicitly authorize remote execution or file transfer; obtain explicit scope for PRACE testing where needed.
-2. **Implement locally.** Keep source changes under `implementation/` and test artifacts under `testing/` when applicable. Run applicable local checks; keep dependency pins Python-3.9-compatible if PRACE compatibility is needed.
+2. **Implement locally.** Keep source changes under `implementation/` and test artifacts under `testing/` when applicable. Run applicable local checks; keep dependency pins compatible with the declared interpreter (§5, Python 3.12).
 3. **Commit and push to GitHub.** Review and commit task-scoped changes, push to the intended branch, and verify the pushed commit SHA per §3. This is an implementation checkpoint, not a claim that cluster testing has passed. If the task prohibits pushing or the branch is unclear, stop before synchronization.
 4. **Decide whether PRACE testing is needed.** If not, skip steps 5–8 and proceed to handover. If required but not authorized, record the blocker. Otherwise confirm the remote destination is user-owned; check `sinfo` and required tools (§2).
 5. **Synchronize selectively** per §3, using only the pushed snapshot, with the state stamp. Inspect the archive file list before transfer.
-6. **Prepare the remote environment** per §5 (venv + dependencies) — once per full replacement of the test tree.
+6. **Prepare the remote environment** per §5 (`bash implementation/setup-env.sh`) — once per full replacement of the test tree.
 7. **Test remotely** per §4, within the authorized test scope and partition limits. Verify the state stamp (§6); do not run sustained compute on the login pod, use `sudo`, or install outside the user-owned test tree.
 8. **Collect evidence.** Record commands, host (login pod vs job node), pushed commit SHA, state stamp, job IDs, `sacct` output, and result/log paths. Pull logs back with `scp`/`sftp`. If fixes are needed, return to step 2: implement locally → commit and push → synchronize the new pushed commit → retest. Remote files are never the fix location.
 9. **Handover.** Update the assigned task's Progress Report and `PROGRESS.md` per `AGENTS.md`; distinguish verified results from unrun checks. Commit and push the task-scoped handover records, subject to the same branch and task restrictions. A documentation-only handover does not require another PRACE sync or test; record the exact implementation commit tested.
@@ -169,12 +164,11 @@ The stamp identifies the committed snapshot, not the working tree. It is a prove
 
 | Item | Status | Next action |
 | --- | --- | --- |
-| Push-direction transfer (steps 3–4 of §3) | **[Proposed]**, mechanisms verified, not exercised (would modify remote `$HOME`) | Run once when a task authorizes cluster testing |
-| Remote venv + dependency install (§5) | **[Proposed]**, `ensurepip`/PyPI reachability verified | Run once under an authorized task; record versions installed |
-| Real `sbatch`/`srun` test with HAAI code | **[Proposed]**; only a trivial `hostname` job was run | First implementation task defines the test command |
 | GPU nodes availability | **[Unresolved]** — all three drained since 17 Dec 2026 | Cluster operator action; check `sinfo` before GPU work |
 | Effective home quota for this account | **[Inferred]** ~20 GiB hard from cluster config | Confirm empirically if large artifacts are planned |
 | Long-running processes (e.g. MCP server) on the login pod | **[Unresolved]** — pod recreation kills processes; `tmux`/`screen` absent; policy for persistent user services not established | Decide in the context of RAG-DESIGN D5 hosting checks; treat as PoC question, not a dev-workflow question |
 | Agent SSH access from other hosts | Verified for this WSL environment only | Each agent host verifies its own SSH config and authorization |
+
+Verified during RAG-01 (no longer open): push-direction transfer and state-stamp procedure (§3; the follow-up re-verified it with `git archive` from the pushed commit), remote environment setup via `implementation/setup-env.sh` (§5), and a real `sbatch` smoke test through Slurm (§4, jobs 3118–3119; corrected script re-run in the follow-up). Evidence: [TASK/RAG-01.md](../TASK/RAG-01.md) and [testing/rag01/evidence/](../testing/rag01/evidence/).
 
 Once exercised, record verified facts and evidence here rather than turning guesses into permanent defaults.

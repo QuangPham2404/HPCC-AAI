@@ -1,6 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=haai-rag01-smoke
 #SBATCH -p debug
+#SBATCH -c 2
 #SBATCH -t 10
 #SBATCH --mem=4G
 #SBATCH -o smoke-job.out

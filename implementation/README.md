@@ -35,7 +35,7 @@ bash implementation/setup-env.sh
 bash testing/rag01/run_smoke.sh          # imports, APIs, versions, uv pip check
 ```
 
-`testing/rag01/smoke-job.sh` runs the same check as a bounded Slurm job (submit with the project account, e.g. `sbatch -A <project> testing/rag01/smoke-job.sh` from the repository root on the cluster).
+`testing/rag01/smoke-job.sh` runs the same check as a bounded Slurm job. The script itself requests the `debug` partition, **2 CPUs**, 4 GiB and a 10-minute limit (2 CPUs because the cluster caps job memory at ~2346 MiB per CPU, so a 4 GiB request needs `-c 2`), so submission from the repository root only needs the project account: `sbatch -A <project> testing/rag01/smoke-job.sh`.
 
 ### Add or update a dependency
 
