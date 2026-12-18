@@ -54,14 +54,62 @@ These checks support design AC3, AC4, AC9 and AC10 (backend maintenance only; se
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment when execution begins. Keep Section 1 unchanged.
-- Status: Not started / In progress / Blocked / Complete
-- Last updated:
-- Implementation summary and changed files
-- Exact commands/tests and results per acceptance ID, evidence paths, regression results; explicitly identify failures and unrun checks
-- GitHub branch and tested implementation SHA(s), archive paths, matching PRACE state stamp, job IDs/status/logs
-- New dependencies and reasons (if any), setup/usage notes
-- Remaining work, limitations, blockers
-- Handover and gate decision: advance only if explicitly assigned next stage and all required criteria verified; otherwise stop
-- Project-lead acceptance: Pending / Accepted only on explicit confirmation
-Update ../PROGRESS.md and commit/push task-scoped handover records before advancement. -->
+### Status
+
+- **Status:** Complete (agent-verified; project-lead acceptance pending)
+- **Last updated:** 18 December 2026
+- **Gate decision:** all R03-AC1–R03-AC6 verified on WSL and PRACE; the project lead explicitly assigned the ordered sequence RAG-02 → RAG-03 → RAG-04, so this report hands over to RAG-04 without further lead approval.
+
+### Implementation summary and changed files
+
+Extended the `haai-rag` package with manual maintenance (no new dependencies — the RAG-01/RAG-02 environment is unchanged):
+
+- `maintenance.py` (new) —
+  - **`sync`**: compares the current corpus with the manifest by SHA-256 content hash (timestamp-independent); inserts new documents, replaces all chunks of modified documents, removes chunks of deleted documents, skips unchanged documents entirely (their chunk IDs and stored embeddings are preserved). Verifies manifest↔index agreement before mutating; on any failure after writes started, rolls back every mutation (partially inserted chunks deleted; previously deleted chunks restored **with their original embeddings**, original IDs) and leaves the old manifest in place, so the last valid state survives intact. Updates the manifest atomically only on success.
+  - **`rebuild`**: builds fresh into a staging directory (`chroma_data.rebuild-tmp`) plus staging manifest, swaps them in only after everything succeeded, and discards the staging on failure — a failed rebuild never touches existing state. Also the recovery path for inconsistent state and embedding-model changes. After a successful swap it clears chromadb's per-process client cache (chroma caches clients by path; without this, an in-process consumer would silently keep reading the pre-rebuild database).
+  - **`status`**: read-only report (state, counts, consistency, pending changes, compatibility, retrieval settings, lock state); never instantiates the embedding function (verified by test that fails if it does).
+  - Compatibility rules: chunking changes → sync reindexes all documents; embedding-model mismatch (persisted vs configured) → explicit rejection requiring rebuild; retrieval-only changes → no re-embedding; unsupported selectors rejected at config validation (RAG-02 behavior).
+- `locks.py` (new) — per-bundle exclusive maintenance lock (`.haai-maintenance.lock`, O_CREAT|O_EXCL with holder identity, 1-hour staleness threshold with explicit stale-break behaviour). Lockfile-based rather than flock because maintenance may run on the login pod or in a Slurm job on different hosts with distinct PID namespaces. Exposes `is_locked()`/`read_lock()` as the coordination boundary RAG-05's server must enforce (refuse serving during maintenance). Separate bundles lock independently.
+- `ingest.py` — refactored into reusable `prepare_documents`/`write_state` helpers shared by build and rebuild; `build` now also holds the maintenance lock.
+- `store.py` — `add_chunks` accepts explicit `embeddings` (rollback restores original vectors without re-embedding); fixed the query include-list constants; batch-range helper.
+- `cli.py` — `sync`, `rebuild`, `status` subcommands with human-readable summaries; exit codes 0/1/2 as documented.
+- `loaders.py` — docutils call updated to the non-deprecated `writer=` form.
+- `implementation/README.md` — maintenance workflow, safety/coordination semantics and compatibility rules documented.
+
+Tests under `testing/rag03/`: `test_rag03.py` (20 unittest cases), `run_tests.sh` (runs RAG-03 + RAG-02 regression), `prace-job.sh`, evidence files. Embedding-call instrumentation patches `ONNXMiniLM_L6_V2.__call__` (the single choke point every default-embedding call flows through) — no embedding function is substituted, so classes, chroma's registry and persisted collection configuration stay exactly as in production.
+
+### Verification per acceptance criterion (evidence: [testing/rag03/evidence/](../testing/rag03/evidence/))
+
+| ID | Result | Evidence |
+| --- | --- | --- |
+| R03-AC1 | PASS — add/modify/delete/unchanged all detected and applied; deleted/old chunks gone from the store; new text searchable at storage level; same-basename nested document modified with distinct identity; change detection proven timestamp-independent (mtime restored to the old value, hash still detects the edit); manifest and index chunk-ID sets exactly equal after sync; unchanged documents keep byte-identical IDs/embeddings; instrumented embedding calls equal exactly the re-embedded chunk count (skip is demonstrated, not assumed) | `wsl-rag03-suite.txt` (IncrementalSyncTests), PRACE job 3124 |
+| R03-AC2 | PASS — no-change repeat sync: zero embedding calls, manifest byte-identical; retrieval-only config change (top_k, threshold): zero embedding calls; chunking change: all documents reindexed, manifest signature updated, new consistent chunk IDs; unsupported embedding selector rejected at validation; controlled compatibility fixture (manifest with a different embedding model): sync refuses, requires rebuild, zero embeddings regenerated, store untouched | wsl suite (NoopAndCompatibilityTests) |
+| R03-AC3 | PASS — injected failure after partial writes (first document's chunks inserted, second add fails): rollback restores the exact previous ID set and original embeddings, manifest unchanged, state reopenable and queryable; injected failure after deletes: rollback restores deleted chunks with original embeddings; failed rebuild leaves manifest/storage byte-identical and staging removed; retry after each failure succeeds; fresh lock blocks sync/rebuild with the holder's identity (CLI exit 1) while status still reports; a second bundle syncs/rebuilds normally during the lock (instance isolation); stale lock (>1 h) is broken with a warning; sync on missing state or manifest↔index disagreement refuses with rebuild guidance | wsl suite (FailurePreservationTests) |
+| R03-AC4 | PASS — build→status→edit→status→sync→status→rebuild→status lifecycle via CLI with exit codes 0 and correct summaries; status is read-only (manifest bytes and mtime unchanged, chunk set unchanged, and a test fails if status creates the embedding function); uninitialized bundle reports NOT INITIALIZED without creating anything; editing files/config alone never mutates the database; rebuild from the current corpus reflects deletions/additions with manifest↔index equality; state reopenable in a fresh process after sync | wsl suite (CliAndManualTriggerTests) |
+| R03-AC5 | PASS — locally: RAG-03 suite 20/20 + RAG-02 regression 25/25 + RAG-01 smoke (118 packages compatible). PRACE: **job 3124 from exact pushed commit 63a4737 (state stamp verified): 20/20 + 25/25 OK in 6m54s, MaxRSS 557 MB, COMPLETED 0:0**, reusing the login-pod-pre-warmed model cache | `prace-rag03-summary.txt`, `prace-rag03-job-3124.txt` |
+| R03-AC6 | PASS — the verified state is independently reopenable (fresh-process test); manifest/config compatibility documented; maintenance boundary for RAG-05 documented in `implementation/README.md` and `locks.py`; code and handover committed/pushed | this report + README |
+
+Failures encountered and resolved during development: (1) chromadb 1.5.5's `Collection._embed` ignores passed `DefaultEmbeddingFunction` instances in favour of the persisted collection-configuration EF, which initially made embedding-call instrumentation invisible — solved by instrumenting `ONNXMiniLM_L6_V2.__call__` directly (no substitution; production behaviour unchanged). (2) chromadb caches client systems per process keyed by path, so after rebuild's directory swap an in-process reopen could serve stale pre-rebuild data — rebuild now clears the shared client cache after a successful swap, and long-running consumers follow the design's stop→maintain→restart lifecycle. (3) Several test-side expectation bugs (chunk-count arithmetic, CLI label padding) fixed. None of these changed the approved architecture.
+
+### GitHub branch, tested SHAs and PRACE state
+
+- Branch: `main`. Tested implementation commit: **63a4737** (`63a4737b342d4790ea8102d2e40c396244908612`), pushed and verified against `git ls-remote` before synchronization.
+- Sync: `git archive` from that exact commit → full replacement of the fresh dedicated `~/haai-rag03-test` tree; remote state stamp verified equal to the pushed SHA before testing (quoted in job 3124 output).
+- Slurm job: 3124 (debug partition, 2 CPUs, 4 GiB, 25-minute limit) — COMPLETED 0:0.
+
+### New dependencies and reasons
+
+None. The RAG-01/RAG-02 lockfile is unchanged for this task (verified by the passing RAG-01 smoke).
+
+### Remaining work, limitations and blockers
+
+- None within RAG-03 scope. Not established by this task: retrieval interface (RAG-04), MCP exposure and the server-side enforcement of stop-before-maintenance (RAG-05 — the boundary is provided by `locks.is_locked`), production-grade concurrency (single-writer maintenance is the PoC model).
+- Maintenance-lock staleness is time-based (1 hour) because PID namespaces differ between the login pod and job nodes; a maintenance job legitimately running longer than an hour on the `cpu` partition could have its lock broken by a concurrent operation — documented in `locks.py` (not exercised by the current bounded debug-partition tests).
+- onnxruntime prints cosmetic `pthread_setaffinity_np` warnings under the 2-CPU Slurm cgroup on PRACE; embedding operations complete correctly.
+- GPU nodes remain drained (not needed).
+
+### Handover
+
+RAG-04 reuses: `store.VectorStore.query` (semantic search with the same default MiniLM space), `config.Config.retrieval_settings()` (admin-controlled strategy/top_k/threshold, already validated by RAG-02), and the persisted state layout. The retrieval interface must not mutate or auto-initialize state (`status` demonstrates the read-only pattern) and should map `InvalidQueryError`/`StateError`/`RetrievalError` to the future MCP error contract.
+
+**Project-lead acceptance:** Pending (agent verification complete).
