@@ -116,3 +116,7 @@ None.
 ### Follow-up (project-lead review, 18 December 2026): regression verification
 
 The retrieval pipeline itself was unchanged by the review follow-up (corrections were confined to RAG-03 maintenance safety and RAG-02 configuration validation; the public `Retriever`/`search` interface is untouched). The full RAG-04 suite was rerun as regression against corrected commit 96dafc4: 21/21 locally and on PRACE (job 3126, state stamp verified), alongside the corrected RAG-03 (30/30) and RAG-02 (36/36) suites. Evidence: [testing/rag03/evidence/prace-followup-summary.txt](../testing/rag03/evidence/prace-followup-summary.txt).
+
+### Final follow-up (ownership validation, 18 December 2026): regression verification
+
+The public retrieval interface is again untouched (ownership gates apply only to maintenance operations; search remains read-only and works on any readable database, including legacy state — useful for verifying before adoption). Full RAG-04 suite rerun as regression against commit 175a52a: 21/21 locally and on PRACE (job 3127, state stamp verified), alongside RAG-03 (37/37) and RAG-02 (38/38). Evidence: [testing/rag03/evidence/prace-ownership-summary.txt](../testing/rag03/evidence/prace-ownership-summary.txt).
