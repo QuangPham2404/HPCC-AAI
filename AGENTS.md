@@ -2,7 +2,8 @@
 
 ## 1. Follow the assigned task
 
-- Work only on the task file explicitly assigned by the project lead in `TASK/`. `TASK/TASK.md` is a template, not an executable task. Do not select or start another task on your own.
+- Work only on task files explicitly assigned by the project lead in `TASK/`. `TASK/TASK.md` is a template, not an executable task. Default is one assigned task; do not select or start another on your own.
+- **Explicit ordered multi-task assignment:** the project lead may authorize a named sequence of task files in one execution session. Read the assigned sequence for context, execute one task at a time in the specified order, and independently advance to the next assigned task only after every current task acceptance criterion is verified, prerequisites for the next task are met, and implementation/evidence/Progress Report/PROGRESS.md handover commits have been pushed to GitHub. Interim project-lead acceptance is not required for advancement within an explicitly authorized sequence; record agent verification separately from lead acceptance. Fix failures within scope and retest; stop and report if a required check remains blocked, a GitHub push fails, permissions are missing or a material architectural/scope decision is needed. Never skip criteria, start later tasks prematurely, or advance beyond the assigned sequence.
 - Before implementation, read the assigned task's **Implementation Instructions**, the relevant entries in [PROGRESS.md](PROGRESS.md), and the referenced approved design sections. For RAG work, [RAG-DESIGN.md](planning/design/RAG-DESIGN.md) is the architectural source of truth. Consult [PLAN.md](PLAN.md) for roadmap context if needed.
 - Route workflow-specific work using the **Repository map** below: read the applicable workflow before acting, not both by default. Do not treat development/testing authorization as deployment authorization.
 - Check prerequisites, existing code and any prior progress report before making changes. Resume from verified state rather than redoing completed work.
@@ -26,7 +27,7 @@ Before finishing or handing off:
 2. Update [PROGRESS.md](PROGRESS.md) with the task's current status and concise overall progress, including any handover information. Add the task row if not already registered and explicitly assigned.
 3. Mark a task complete only when its acceptance criteria have been verified. Otherwise use In progress or Blocked, with the remaining steps and reasons. Distinguish agent verification from project-lead acceptance.
 4. Commit and push the task-scoped handover updates following the development workflow, unless the task or project lead restricts this. Record the tested implementation commit separately from any documentation-only handover commit.
-5. Report the outcome to the project lead. Stop after the assigned task; wait for further instructions. Do not publish releases, modify PRACE GitLab infrastructure or perform official deployment without explicit authorization.
+5. Report the outcome to the project lead. Stop after the assigned task by default; for an explicitly authorized ordered sequence, apply the per-task advancement gate above and stop after the last assigned task (or any unresolved blocker). Do not publish releases, modify PRACE GitLab infrastructure or perform official deployment without explicit authorization.
 
 ## Repository map
 

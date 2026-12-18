@@ -2,7 +2,7 @@
 
 **Last updated:** 18 December 2026  
 **Current workstream:** Layer 1 — RAG PoC 1  
-**Overall status:** RAG-01 (environment/dependencies) complete pending project-lead acceptance; RAG-02 not started.
+**Overall status:** RAG-01 (environment/dependencies) complete pending project-lead acceptance; RAG-02–04 task specifications prepared, not started.
 
 Approved architecture: [RAG-DESIGN.md](planning/design/RAG-DESIGN.md). Roadmap: [PLAN.md](PLAN.md), [RAG_IMPLEMENTATION_PLAN.md](planning/RAG_IMPLEMENTATION_PLAN.md). Agent workflow: [AGENTS.md](AGENTS.md). Task template: [TASK/TASK.md](TASK/TASK.md).
 
@@ -12,7 +12,7 @@ Register actual task files as they are assigned. Keep this table concise; detail
 
 | Task ID | Task / link | Status | Verification / review | Next action or blocker |
 | --- | --- | --- | --- | --- |
-| RAG-01 | [TASK/RAG-01.md](TASK/RAG-01.md) — Environment and dependency setup | **Complete** (agent-verified, incl. review follow-up) | Agent verification on WSL + PRACE (login pod, Slurm jobs 3119/3120); exact-commit `git archive` sync verified; evidence under [testing/rag01/evidence/](testing/rag01/evidence/) | Project-lead acceptance; then prepare RAG-02 |
+| RAG-01 | [TASK/RAG-01.md](TASK/RAG-01.md) — Environment and dependency setup | **Complete** (agent-verified, incl. review follow-up) | Agent verification on WSL + PRACE (login pod, Slurm jobs 3119/3120); exact-commit `git archive` sync verified; evidence under [testing/rag01/evidence/](testing/rag01/evidence/) | Project-lead acceptance pending; RAG-02–04 task files prepared |
 
 Status values: **Not started**, **In progress**, **Blocked**, **Complete**. Complete means the task-level acceptance criteria have been verified; project-lead acceptance is tracked separately where applicable.
 
@@ -28,7 +28,7 @@ Status values: **Not started**, **In progress**, **Blocked**, **Complete**. Comp
 
 **Last completed work:** RAG-01 — environment and dependency setup, tested on WSL, the PRACE login pod and bounded Slurm jobs (3119, 3120); project-lead-review follow-up applied and verified (uv/Python 3.12 documented as the standard, smoke job requests 2 CPUs for its 4 GiB, exact-commit `git archive` synchronization enforced and re-verified end-to-end at d8c1423).  
 **Active task:** None.  
-**Next action:** Project lead accepts RAG-01 and prepares RAG-02 (initial ingestion and storage); RAG-02 agents start from `bash implementation/setup-env.sh` (see [implementation/README.md](implementation/README.md)).  
+**Next action:** Project lead explicitly assigns the prepared ordered sequence [RAG-02](TASK/RAG-02.md) → [RAG-03](TASK/RAG-03.md) → [RAG-04](TASK/RAG-04.md). Agent starts from `bash implementation/setup-env.sh` (see [implementation/README.md](implementation/README.md)), verifies and commits each stage before advancing under AGENTS.md. RAG-01 project-lead acceptance remains pending unless explicitly confirmed; its agent-verified completion is the technical prerequisite. Register new tasks when assigned.  
 **Known outstanding constraints:** `mcp` pinned `>=1,<2` (design names FastMCP; mcp 2.x renamed it — revisit at RAG-05); debug/cpu partition memory limit ~2346 MiB/CPU and `sbatch` spool-copy path behaviour recorded in RAG-01; all three PRACE GPU nodes were drained on 18 December 2026 (no GPU needed for RAG-01; check `sinfo` before GPU-dependent work); test-cluster service-hosting permissions still unverified (RAG-05/RAG-06 concern).
 
 Update this document when a task starts, changes status, is handed off or completes. Summarize the actual current state; link to task-specific evidence rather than duplicating reports. Do not mark unverified work as complete or claim a project-level acceptance criterion passed without evidence.
