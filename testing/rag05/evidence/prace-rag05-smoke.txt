@@ -1,0 +1,77 @@
+RAG-05 PRACE remote MCP verification (login-pod smoke test, 2026-12-18)
+======================================================================
+
+Tested implementation commit (state stamp on the cluster):
+  a2872977cecc05d1c440d33073f40e0e4993fcb4  (pushed to GitHub main)
+
+Host: PRACE Slurm login pod (Kubernetes-managed, normal unprivileged user).
+Hosting policy considerations: the login pod is designated for light
+interactive work; this check ran ONE bounded `haai-rag serve` process bound
+to loopback only (127.0.0.1:8021), reached exclusively through an SSH
+forward from the local workstation, on an idle pod (load ~0.1, ~186 GB RAM
+free, warm ~/.cache/chroma model cache). Total service lifetime ~6 minutes;
+no persistent service, no public bind, synthetic documents only. All compute
+nodes were DOWN/DRAINED (cluster operator side) at test time, so no Slurm
+job could run concurrently.
+
+Procedure (as documented in testing/rag05/README.md):
+
+  # on PRACE (ssh prace-login), inside the synced test tree:
+  cp -r testing/rag05/fixtures/cluster_alpha scratch/alpha
+  implementation/.venv/bin/haai-rag build --bundle scratch/alpha
+    -> 3 documents, 6 chunks, 1.03 s
+  setsid nohup implementation/.venv/bin/haai-rag serve --bundle scratch/alpha \
+      > /tmp/haai-rag05-serve.log 2>&1 < /dev/null &
+    -> "haai-rag serve: MCP knowledge service for alpha"
+       "endpoint  : http://127.0.0.1:8021/mcp  (Streamable HTTP)"
+       "retrieval : top_k=3, distance_threshold=None"
+       "state     : ownership verified, 3 document(s), 6 chunk(s)"
+       serving lock kind=serving, host=<login pod>, pid=1045947
+
+  # on the local workstation (WSL):
+  ssh -f -N -L 8021:127.0.0.1:8021 prace-login
+  implementation/.venv/bin/python testing/rag05/mcp_smoke_client.py \
+      --url http://127.0.0.1:8021/mcp --query "how do I request GPU nodes"
+
+Independent official-SDK client over the SSH-forwarded Streamable HTTP
+endpoint — all checks passed:
+
+  [PASS] initialize — server=haai-rag:alpha
+  [PASS] tool discovery advertises exactly retrieve_docs — tools=['retrieve_docs']
+  [PASS] tool schema accepts only 'query' — properties=['query']
+  [PASS] retrieve_docs call
+  [PASS] structured result contract — 3 result(s)
+  [PASS] result fields (text/source/chunk_id/distance/page)
+  [PASS] empty query rejected with understandable error
+  [PASS] wrong-typed argument rejected
+  [PASS] unsupported extra argument (top_k override) rejected
+  [PASS] attempted admin tool call rejected
+  ALL SMOKE CHECKS PASSED
+
+Result equivalence (same instance, MCP over tunnel vs direct retrieval on
+the login pod, query "maximum walltime"):
+
+  MCP (via SSH tunnel to PRACE):          direct (haai-rag search --json):
+    scheduling.txt::00000  d=1.491261       scheduling.txt::00000  d=1.491261
+    storage.md::00000      d=1.638490       storage.md::00000      d=1.638490
+    maintenance.pdf::00001 d=1.900909       maintenance.pdf::00001 d=1.900909
+    (page=None/None/1, identical)           (page=None/None/1, identical)
+
+Graceful stop and cleanup:
+
+  kill -TERM <server pid>
+    -> "Application shutdown complete." / "service stopped; serving lock released"
+    -> process exited, serving lock released (verified: lock file gone)
+  local SSH forward closed (port 8021 free)
+  scratch/ bundle and server log removed from the login pod; no haai
+  processes remain.
+
+Transport/endpoint record (addresses redacted to loopback placeholders):
+  server bind: 127.0.0.1:8021/mcp (Streamable HTTP) on the PRACE login pod
+  client path: WSL -> ssh -N -L forward -> login-pod loopback
+  MCP SDK: mcp 1.30.0 on both ends (pinned in implementation/uv.lock)
+
+Known cosmetic issue (not a failure): the mcp 1.30.0 server logs an
+"Error in standalone SSE writer — ClosedResourceError" stack when a client
+session disconnects without a clean DELETE; responses are unaffected and the
+server shuts down cleanly (also observed locally).

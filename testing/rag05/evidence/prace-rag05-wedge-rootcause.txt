@@ -1,0 +1,56 @@
+RAG-05 PRACE investigation: server wedge in job 3128 (2026-12-18)
+=================================================================
+
+Symptom
+-------
+PRACE job 3128 (debug partition, 2 CPUs, commit a502228) ran the RAG-05
+suite: every test up to and including
+LiveMcpProtocolTests.test_retrieve_docs_matches_direct_retrieval passed, then
+test_serving_does_not_mutate_the_index hung indefinitely (job scancelled at
+22:30 elapsed; same hang reproduced twice in class-only runs, jobs
+3132-3134).
+
+Diagnosis
+---------
+1. `ps` on the compute node during the hang: both the unittest process and
+   the `haai-rag serve` subprocess alive at ~6% CPU each — a deadlock, not
+   a spin or a crash.
+2. PYTHONFAULTHANDLER stack dump (SIGABRT to the test process) showed the
+   client blocked in `select` inside the event loop at
+   test_rag05.py:545 (`mcp_call`), i.e. waiting forever for a response from
+   a wedged server.
+3. Isolated repros on the same node type (fresh build -> serve -> client
+   calls, including the exact error-case session and in-process direct
+   retrieval used by the tests) all PASSED — the difference was that the
+   repros logged the server to a file, while ServerProcess captured the
+   server's stdout/stderr in a pipe that nothing drains.
+
+Root cause
+----------
+The serve subprocess's output went into an undrained subprocess.PIPE. On
+PRACE, the server's stderr exceeds the 64 KiB pipe buffer: uvicorn logs
+every request verbosely and, on first query, onnxruntime emits a storm of
+`pthread_setaffinity_np failed` warnings (its default thread pool targets
+all node cores, which the 2-CPU Slurm cgroup forbids). Once the buffer
+filled, the server blocked on its next log write — mid-request — and the
+client waited forever. WSL never showed this because it produces no
+affinity-warning storm, so the pipe never filled.
+
+Fix (commit 5ec0835)
+--------------------
+ServerProcess now redirects server output to a per-server log file (never an
+undrained pipe), `mcp_call` carries a 300 s guard so any future wedge fails
+the test instead of hanging the suite, and `wait_ready` allows 180 s for
+loaded hosts. Operational note for administrators: when detaching
+`haai-rag serve`, always redirect its output to a file or journal (the
+documented procedures in testing/rag05/README.md already do).
+
+Related evidence
+----------------
+- /tmp/rag05-fault.log excerpt (client stack): see task Progress Report.
+- Repro runs on the debug node (repro2/repro3, file-based logging): all
+  patterns pass, 4 sequential calls in one session ≈ 2.4 s per call.
+- Post-fix local runs: 6/7 suite runs fully green; the single non-reproduced
+  failure showed no server-side anomaly across all 63 captured serve logs
+  (most plausibly a slow startup under local load tripping the then-90 s
+  readiness deadline, since raised to 180 s).

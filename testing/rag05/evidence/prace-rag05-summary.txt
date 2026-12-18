@@ -1,0 +1,62 @@
+=== HAAI RAG-05 PRACE verification (regression job) ===
+date: 18 December 2026 (UTC)
+pushed commit / remote state stamp: a2872977cecc05d1c440d33073f40e0e4993fcb4 (verified identical before testing; includes a502228 implementation, 5ec0835 pipe fix, e263101 docs)
+sync: git archive from pushed commit -> full replacement of ~/haai-rag05-test (fresh dedicated tree)
+environment: bash implementation/setup-env.sh (uv sync --locked), Python 3.12.16
+model cache: reused the login-pod-pre-warmed ~/.cache/chroma
+
+=== context: cluster outage and requeue ===
+The first submission (job 3128, debug partition, 2 CPUs) hung in
+LiveMcpProtocolTests.test_serving_does_not_mutate_the_index and was
+cancelled; diagnosis and root cause (server output blocked on a full,
+undrained subprocess pipe on PRACE) are recorded in
+prace-rag05-wedge-rootcause.txt. The fix (5ec0835) was committed, pushed and
+re-synced. While the corrected job waited, ALL compute nodes went
+DOWN/DRAIN (cluster-owner fleet exclusion, 18 Dec 06:01 per the
+infrastructure repository); the job ran when the operator restored the
+fleet.
+
+=== sacct ===
+JobID                   JobName        State ExitCode    Elapsed     MaxRSS
+------------ ------------------ ------------ -------- ---------- ----------
+3139                 haai-rag05    COMPLETED      0:0   00:11:22
+3139.batch                batch    COMPLETED      0:0   00:11:22   1021848K
+3139.extern              extern    COMPLETED      0:0   00:11:22
+(start 2026-12-18T15:06:46, end 2026-12-18T15:18:08, partition cpu, 4 CPUs, 8 GiB requested)
+
+=== job 3139 result summary (full output: prace-rag05-job-3139.txt) ===
+=== state stamp ===
+a2872977cecc05d1c440d33073f40e0e4993fcb4
+=== host: hpc-lab-lenovo ===
+=== run RAG-05 + RAG-04 + RAG-03 + RAG-02 suites ===
+=== RAG-05 suite (incl. live MCP server/client protocol tests) ===
+Ran 36 tests in 152.700s
+OK
+=== RAG-04 regression suite ===
+Ran 21 tests in 100.061s
+OK
+=== RAG-03 regression suite ===
+Ran 37 tests in 313.513s
+OK
+=== RAG-02 regression suite ===
+Ran 38 tests in 106.134s
+OK
+=== suite exit status: 0 ===
+
+132/132 tests pass on the compute node, including the live MCP protocol
+tests (real `haai-rag serve` subprocesses + official SDK clients over
+loopback Streamable HTTP inside the job), lifecycle/maintenance-boundary
+tests and two-instance isolation. The onnxruntime
+pthread_setaffinity_np warnings throughout the log are the known cosmetic
+Slurm-cgroup issue documented since RAG-03; the server-wedge they
+contributed to (via log volume) is fixed and regression-tested.
+
+=== companion remote check (same day, same commit) ===
+The login-pod remote MCP smoke test (loopback bind + SSH forward, full
+client protocol verification, result equivalence against direct retrieval,
+graceful stop, cleanup) is recorded in prace-rag05-smoke.txt.
+
+=== cleanup ===
+No processes remain on the login pod; scratch bundles and temporary logs
+removed; ~/haai-rag05-test retains only the synced snapshot + state stamp +
+job output for provenance.
