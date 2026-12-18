@@ -5,5 +5,9 @@
 #SBATCH --mem=4G
 #SBATCH -o smoke-job.out
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-bash "$SCRIPT_DIR/run_smoke.sh" "$(cd "$SCRIPT_DIR/../.." && pwd)/implementation"
+if [ -n "${SLURM_SUBMIT_DIR:-}" ]; then
+    REPO_DIR="$SLURM_SUBMIT_DIR"
+else
+    REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+fi
+bash "$REPO_DIR/testing/rag01/run_smoke.sh" "$REPO_DIR/implementation"
