@@ -7,7 +7,7 @@
 | Scope | HAAI Layer 1 — knowledge infrastructure (RAG and MCP exposure) |
 | Roadmap | [PLAN.md](../../PLAN.md), particularly W1.8–W1.11 and W2.1 |
 | Product context | [IDEA.md](../../IDEA.md) |
-| Authority | Source of truth for RAG PoC 1 implementation and subsequent TASK specifications; [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md) governs detailed lock management (19 December 2026) |
+| Authority | Source of truth for RAG PoC 1 implementation and subsequent TASK specifications; [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md) governs detailed lock management (19 December 2026); [RAG-DASHBOARD-DESIGN.md](RAG-DASHBOARD-DESIGN.md) governs the optional administrator observability dashboard |
 
 This document consolidates the decisions made during the project lead's interactive RAG design review (D1–D5, questions 1–16, and the ten acceptance criteria approved in question 17). It is a design specification, not a report of completed implementation. Examples illustrate the agreed architecture; exact filenames, configuration keys, dependency versions and internal algorithms that were not finalized remain implementation details. Do not treat illustrative values as measured or optimized results.
 
@@ -48,6 +48,8 @@ A researcher should be able to use an agent harness (initially OpenCode) on thei
 ### PoC boundary
 
 In scope: document loading, chunking, embedding, persistent storage and indexing, manual incremental synchronization, administrator configuration and CLI, semantic retrieval, structured results, remote read-only MCP exposure, and a native user-level deployment on the test cluster (subject to policy).
+
+RAG-06 additionally includes an optional, separate read-only administrator dashboard governed by [RAG-DASHBOARD-DESIGN.md](RAG-DASHBOARD-DESIGN.md). The CLI remains the sole administrator control interface; the dashboard does not alter RAG core logic, the MCP tool surface or lock policy.
 
 Out of scope: Skills Library, operational HPC tools, support harness design beyond basic client integration, a separate generator, self-improvement, advanced retrieval optimization, production-grade deployment, automated updates, and application-level authentication.
 
@@ -507,7 +509,7 @@ haai-rag serve --bundle ./test-cluster
 | sync | Incrementally reconcile the database and manifest with current documents |
 | rebuild | Regenerate the index for recovery or incompatible ingestion changes |
 | status | Report indexing/maintenance state, including current lock diagnosis |
-| check-lock | Inspect lock and report owner/state; read-only, with structured output for future dashboard integration |
+| check-lock | Inspect lock and report owner/state; read-only, with structured output reused by the dashboard |
 | release-lock | Explicit administrator recovery of a verified idle bundle; never remove a verified active owner's lock |
 | serve | Launch the independently running query-only MCP server |
 
@@ -574,7 +576,7 @@ Verification should distinguish unit/component behaviour, integrated behaviour, 
 - Exact distance metric, validation rules and optional metadata/error representation; keep agreed semantics.
 - Test cluster permissions, resources, filesystem suitability, permitted endpoint/binding and network path.
 - Exact service start/stop implementation and lock diagnostic/recovery mechanics within the approved [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md) policy.
-- Lightweight administrator dashboard scope to be discussed for RAG-06 or later; structured lock diagnostics must be reusable by such a dashboard, but its implementation is not yet assigned.
+- Lightweight administrator dashboard scope approved for RAG-06 in [RAG-DASHBOARD-DESIGN.md](RAG-DASHBOARD-DESIGN.md); implementation and verification tracked separately from the original AC1–AC10. The dashboard only observes; all administrator controls remain CLI-only.
 - Actual content of the test bundle and functional test fixtures.
 - Actual deployment, quality and performance measurements.
 

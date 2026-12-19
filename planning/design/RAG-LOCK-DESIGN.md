@@ -132,7 +132,7 @@ Report the lock diagnosis or acquisition outcome at relevant administrator lifec
 
 An administrator should be able to see failures and recovery instructions without parsing internal Python exceptions. Use structured data suitable for future programmatic consumption rather than tying diagnostic logic to terminal output.
 
-The project lead intends to consider a lightweight administrator dashboard during RAG-06 or later. The CLI and dashboard should consume the same underlying diagnostics; no duplicated lock-recovery decision logic. Dashboard implementation, visual design and exact scope require a separate decision; they are not part of the RAG-05 lock patch.
+The project lead approved a lightweight read-only administrator dashboard for RAG-06 in [RAG-DASHBOARD-DESIGN.md](RAG-DASHBOARD-DESIGN.md). The CLI and dashboard consume the same underlying diagnostics; no duplicated lock-recovery decision logic. The dashboard neither acquires nor releases locks, changes knowledge state, nor performs recovery; all controls remain CLI-only. No change to the RAG-05 lock policy.
 
 The desired future behaviour is to report locks following a cluster restart as well. A stopped user-space package cannot observe such an event independently. Actual cluster startup hooks, persistent monitoring, automatic service restart or deployment integration require separate authorization and hosting decisions with HPCC. Until then, an administrator can use the CLI after login/pod recreation, and every subsequent serve or maintenance attempt reports its lock state. Do not install background services or modify cluster infrastructure for this design.
 
@@ -161,7 +161,7 @@ Use the established GitHub-first development workflow and bounded, authorized PR
 | Indeterminate lock state | Fail closed |
 | CLI | check-lock, release-lock, existing status integration; structured output |
 | Lifecycle reporting | Report during service and maintenance operations |
-| Dashboard | Prepare reusable diagnostic interface now; discuss dashboard in RAG-06 or later |
+| Dashboard | Reuse structured diagnostics in the RAG-06 read-only dashboard; no dashboard lock acquisition/release or recovery (see RAG-DASHBOARD-DESIGN.md) |
 | Restart hooks / persistent hosting | Deferred pending deployment policy and senior approval |
 | Intelligent automatic recovery | Deferred to a future PoC if operational evidence justifies it |
 

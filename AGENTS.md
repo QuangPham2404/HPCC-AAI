@@ -4,7 +4,7 @@
 
 - Work only on task files explicitly assigned by the project lead in `TASK/`. `TASK/TASK.md` is a template, not an executable task. Default is one assigned task; do not select or start another on your own.
 - **Explicit ordered multi-task assignment:** the project lead may authorize a named sequence of task files in one execution session. Read the assigned sequence for context, execute one task at a time in the specified order, and independently advance to the next assigned task only after every current task acceptance criterion is verified, prerequisites for the next task are met, and implementation/evidence/Progress Report/PROGRESS.md handover commits have been pushed to GitHub. Interim project-lead acceptance is not required for advancement within an explicitly authorized sequence; record agent verification separately from lead acceptance. Fix failures within scope and retest; stop and report if a required check remains blocked, a GitHub push fails, permissions are missing or a material architectural/scope decision is needed. Never skip criteria, start later tasks prematurely, or advance beyond the assigned sequence.
-- Before implementation, read the assigned task's **Implementation Instructions**, the relevant entries in [PROGRESS.md](PROGRESS.md), and the referenced approved design sections. For RAG work, [RAG-DESIGN.md](planning/design/RAG-DESIGN.md) is the architectural source of truth. Consult [PLAN.md](PLAN.md) for roadmap context if needed.
+- Before implementation, read the assigned task's **Implementation Instructions**, the relevant entries in [PROGRESS.md](PROGRESS.md), and the referenced approved design sections. For RAG work, [RAG-DESIGN.md](planning/design/RAG-DESIGN.md) is the parent architectural source of truth; consult the applicable detailed design in the Repository map below. Consult [PLAN.md](PLAN.md) for roadmap context if needed.
 - Route workflow-specific work using the **Repository map** below: read the applicable workflow before acting, not both by default. Do not treat development/testing authorization as deployment authorization.
 - Check prerequisites, existing code and any prior progress report before making changes. Resume from verified state rather than redoing completed work.
 - If the task is unclear, conflicts with the approved design, lacks required prerequisites, or requires a material architectural/scope change, report the issue and ask the project lead for a decision. Do not silently change the design.
@@ -36,6 +36,9 @@ Before finishing or handing off:
 | [workflow/DEVELOPMENT-WORKFLOW.md](workflow/DEVELOPMENT-WORKFLOW.md) | Implementation, local checks, GitHub checkpoint, optional PRACE sync/testing and evidence collection; read for development tasks |
 | [workflow/DEPLOYMENT-WORKFLOW.md](workflow/DEPLOYMENT-WORKFLOW.md) | Versioned releases, GitLab integration/MR and authorized official PRACE deployment; read only for deployment-related tasks |
 | `planning/design/` | Approved architecture and design specifications |
+| [RAG-DESIGN.md](planning/design/RAG-DESIGN.md) | Parent RAG architecture, core boundaries and PoC acceptance criteria |
+| [RAG-LOCK-DESIGN.md](planning/design/RAG-LOCK-DESIGN.md) | Lock diagnostics and administrator-only recovery; read for lock-related work |
+| [RAG-DASHBOARD-DESIGN.md](planning/design/RAG-DASHBOARD-DESIGN.md) | Approved read-only dashboard architecture; read for RAG-06 dashboard work; preserve existing RAG logic |
 | `planning/investigation/` | Reference investigations |
 | `TASK/` | Assigned implementation tasks and their progress reports |
 | `TASK/TASK.md` | Template for new tasks |
