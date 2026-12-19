@@ -2,12 +2,12 @@
 
 | Item | Record |
 | --- | --- |
-| Status | Approved architectural baseline and acceptance criteria; implementation not yet started or verified |
+| Status | Approved architectural baseline and acceptance criteria; implementation status tracked in [PROGRESS.md](../../PROGRESS.md) |
 | Design review | 17 December 2026 |
 | Scope | HAAI Layer 1 — knowledge infrastructure (RAG and MCP exposure) |
 | Roadmap | [PLAN.md](../../PLAN.md), particularly W1.8–W1.11 and W2.1 |
 | Product context | [IDEA.md](../../IDEA.md) |
-| Authority | Source of truth for RAG PoC 1 implementation and subsequent TASK specifications |
+| Authority | Source of truth for RAG PoC 1 implementation and subsequent TASK specifications; [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md) governs detailed lock management (19 December 2026) |
 
 This document consolidates the decisions made during the project lead's interactive RAG design review (D1–D5, questions 1–16, and the ten acceptance criteria approved in question 17). It is a design specification, not a report of completed implementation. Examples illustrate the agreed architecture; exact filenames, configuration keys, dependency versions and internal algorithms that were not finalized remain implementation details. Do not treat illustrative values as measured or optimized results.
 
@@ -98,7 +98,7 @@ flowchart TD
     DB[("Persistent ChromaDB: chunks, embeddings, metadata")]
     I["Ingestion pipeline: load, chunk, embed, index"]
     B["Cluster knowledge bundle: documents + configuration"]
-    A["Admin CLI: build / sync / rebuild / status"]
+    A["Admin CLI: build / sync / rebuild / status / lock management"]
     M["Indexing manifest and build configuration"]
     Agent <-->|Streamable HTTP| MCP
     MCP <--> R
@@ -119,7 +119,7 @@ The diagram represents logical dependencies, not simultaneous access. The MCP se
 | Indexing manifest | Tracks document identity, content hashes, associated chunk IDs and indexing configuration |
 | Retrieval pipeline | Embeds the query, executes semantic search using administrative settings and formats results |
 | MCP server | Presents a stable query-only interface to consuming agent applications |
-| Admin CLI | Provides manually invoked maintenance and status operations |
+| Admin CLI | Provides manually invoked maintenance, status, lock diagnostics and administrator-controlled lock recovery |
 | Consuming agent | Determines when to retrieve, calls the tool, incorporates evidence and produces answers |
 
 No dedicated LLM or agent orchestration layer is needed inside the RAG subsystem for PoC 1. Conventional software coordinates the ingestion and retrieval pipelines. The pretrained embedding model is invoked as a component, not as an autonomous agent. MCP is the interface to retrieval, not the database itself.
@@ -337,7 +337,8 @@ A future replacement of ChromaDB or retrieval strategy should not require a chan
 | Build database | Yes | No |
 | Incrementally sync | Yes | No |
 | Rebuild database | Yes | No |
-| Inspect maintenance status | Yes | No |
+| Inspect maintenance status and lock diagnostics | Yes | No |
+| Explicit stale-lock recovery | Yes | No |
 | Retrieve knowledge | Available through service | Yes |
 | Modify or delete indexed data | Via authorized maintenance | No |
 
@@ -403,7 +404,7 @@ Maintenance:
 4. Administrator validates the database, manifest and configuration.
 5. Administrator restarts the MCP server only with a valid knowledge state.
 
-Brief service downtime is acceptable. No concurrent mutation while the MCP server uses the same database, hot reload, zero-downtime deployment or automatic service supervision is required for PoC 1. Maintenance commands should prevent conflicting access rather than relying entirely on operator memory. The concrete locking/coordination mechanism is not yet chosen.
+Brief service downtime is acceptable. No concurrent mutation while the MCP server uses the same database, hot reload, zero-downtime deployment or automatic service supervision is required for PoC 1. Serving and mutating maintenance operations automatically acquire the same exclusive per-bundle lock for their entire lifetime and release their own lock on normal completion, graceful shutdown or handled failure. Conflicting acquisition must be refused whenever a lock exists, regardless of age or diagnostic state. Stale-lock diagnosis is read-only; recovery is explicitly administrator-controlled, with no automatic expiration or eviction. See [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md) for the approved detailed lifecycle, diagnostic and recovery requirements.
 
 For software-only changes that do not affect indexing compatibility, a database rebuild is not intrinsically required. Failed maintenance must be reported and must not silently destroy the last valid database.
 
@@ -495,6 +496,8 @@ haai-rag build --bundle ./test-cluster
 haai-rag sync --bundle ./test-cluster
 haai-rag rebuild --bundle ./test-cluster
 haai-rag status --bundle ./test-cluster
+haai-rag check-lock --bundle ./test-cluster
+haai-rag release-lock --bundle ./test-cluster
 haai-rag serve --bundle ./test-cluster
 ```
 
@@ -503,10 +506,12 @@ haai-rag serve --bundle ./test-cluster
 | build | Initialize persistent knowledge state from a bundle |
 | sync | Incrementally reconcile the database and manifest with current documents |
 | rebuild | Regenerate the index for recovery or incompatible ingestion changes |
-| status | Report indexing/maintenance state |
+| status | Report indexing/maintenance state, including current lock diagnosis |
+| check-lock | Inspect lock and report owner/state; read-only, with structured output for future dashboard integration |
+| release-lock | Explicit administrator recovery of a verified idle bundle; never remove a verified active owner's lock |
 | serve | Launch the independently running query-only MCP server |
 
-Stopping/restarting the server is an administrative host operation. A service invocation should not silently perform an automatic ingestion or maintenance action.
+Stopping/restarting the server is an administrative host operation. A service invocation should not silently perform an automatic ingestion, maintenance or stale-lock recovery action. The CLI reports lock status during service and maintenance operations, using the reusable diagnostic interface specified in [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md).
 
 Example of independently launching two instances on the same host (future topology demonstration):
 
@@ -537,8 +542,8 @@ All ten criteria were approved by the project lead. They define completion of th
 | AC6 | MCP integration | Demonstrate OpenCode on the local computer calling the remotely hosted server and receiving usable knowledge results. Document the tested network path. |
 | AC7 | Administrative control | Inspect the advertised MCP tools and confirm no database mutation or configuration tools are exposed; the query-only contract does not allow runtime parameter overrides. |
 | AC8 | Plug-and-play | Deploy a second independent RAG instance using a different sample knowledge bundle without changing core code. Verify distinct corpora/databases/configurations and no unintended cross-instance retrieval. |
-| AC9 | Maintenance | Demonstrate stop, update and restart. Verify safe failure handling, preservation of the last valid knowledge state and prevention of conflicting database maintenance while serving. |
-| AC10 | Reproducibility | Provide setup, configuration, build/sync/rebuild/status and serving/client-connection instructions sufficient to reproduce the demonstrated deployment. |
+| AC9 | Maintenance | Demonstrate stop, update and restart. Verify safe failure handling, preservation of the last valid knowledge state and prevention of conflicting database maintenance while serving, including fail-closed lock handling, read-only diagnosis and explicit safe administrator recovery per [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md). |
+| AC10 | Reproducibility | Provide setup, configuration, build/sync/rebuild/status, lock inspection/recovery and serving/client-connection instructions sufficient to reproduce the demonstrated deployment. |
 
 Verification should distinguish unit/component behaviour, integrated behaviour, actual test-cluster evidence and any simulated portability checks. Do not infer production scalability, cross-cluster compatibility or optimized retrieval quality from a small demonstration. Record failures and limitations explicitly.
 
@@ -556,6 +561,8 @@ Verification should distinguish unit/component behaviour, integrated behaviour, 
 | Application-level authentication/authorization, SSO and agent-assisted admin tools | Revisit with HPCC feedback; restricted test scope |
 | Containers, dedicated service hosting, production supervision and orchestration | Defer until environment and team requirements are known |
 | Concurrent maintenance / zero-downtime updates | Explicit maintenance interruption is acceptable |
+| Automatic stale-lock recovery | Administrator-controlled intervention is safer for PoC 1; revisit only if operational evidence justifies it |
+| Automatic cluster-restart hooks and persistent monitoring | Require separate deployment authorization and hosting decisions |
 | Shared general HPC corpus or centralized multi-cluster database | Not the selected architecture; independent bundles and databases |
 | Other Layer 1 capabilities and application-specific orchestration | Separate HAAI workstreams |
 
@@ -566,7 +573,8 @@ Verification should distinguish unit/component behaviour, integrated behaviour, 
 - Manifest serialization, document/chunk identity scheme and safe synchronization/rollback mechanism satisfying D2.2 and AC9.
 - Exact distance metric, validation rules and optional metadata/error representation; keep agreed semantics.
 - Test cluster permissions, resources, filesystem suitability, permitted endpoint/binding and network path.
-- Exact service start/stop mechanism and process coordination implementation.
+- Exact service start/stop implementation and lock diagnostic/recovery mechanics within the approved [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md) policy.
+- Lightweight administrator dashboard scope to be discussed for RAG-06 or later; structured lock diagnostics must be reusable by such a dashboard, but its implementation is not yet assigned.
 - Actual content of the test bundle and functional test fixtures.
 - Actual deployment, quality and performance measurements.
 
@@ -591,6 +599,7 @@ These items must be resolved without violating the approved architecture. Escala
 | D4.3 / Q13 | Authentication | Defer application authentication, bounded test deployment |
 | D5.1 / Q14 | Hosting/packaging | Native Python on normal test login-node account, subject to policy; containers deferred |
 | D5.2 / Q15 | Lifecycle | Separate processes; stop, maintain, validate, restart |
+| D5.2 / follow-up (19 December 2026) | Lock management | Automatic normal acquisition/release; read-only diagnostics, no expiry or automatic stale recovery; explicit administrator intervention, fail closed; see [RAG-LOCK-DESIGN.md](RAG-LOCK-DESIGN.md) |
 | D5.3 / Q16 | Instance management | Single repository; independent bundles/DBs/processes on shared or separate hosts |
 | Q17 | Completion | AC1–AC10 approved |
 
