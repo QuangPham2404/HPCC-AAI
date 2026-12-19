@@ -166,3 +166,53 @@ Design §7 coverage: atomic acquisition and same-bundle exclusion (serve vs main
 - Environment notes: lock payloads now always record `process_start` (Linux `/proc` start-ticks identity) — payloads written before RAG-05 lack it and diagnose as `unknown` when their PID is live, which is the intended conservative behaviour; the dashboard discussion for RAG-06+ should consume `haai_rag.lockdiag.diagnose_lock` (same logic as the CLI).
 
 **Project-lead acceptance:** Pending
+
+---
+
+## 4. Follow-up Report — Lock-Management Safety Corrections
+
+**Status:** Complete (agent-verified)  
+**Last updated:** 19 December 2026  
+**Tested implementation commit:** `0b015dc` (implementation + tests), pushed to GitHub `main`; PRACE state stamp verified identical before testing  
+**Project-lead acceptance:** Pending
+
+### Correction 1 — administrator confirmation bound to the lock snapshot, with state revalidation
+
+The previous `release-lock` CLI read the lock-file bytes *after* requesting administrator confirmation, so the administrator could confirm the removal of one (displayed) lock while the program subsequently targeted whatever lock occupied the path at read time. Both `cli.py` and `lockdiag.py` were corrected:
+
+- `lockdiag.read_lock_snapshot(bundle)` (new): reads the lock once and returns `(raw_bytes, diagnosis)` where the diagnosis is computed from exactly those bytes — one immutable snapshot that binds the displayed diagnosis to the bytes any confirmed recovery will be checked against. `diagnose_lock` is now a thin wrapper over it (same reusable interface for `status`/dashboard).
+- `_handle_release_lock` (cli.py): takes the snapshot **before** displaying anything or asking for confirmation, and passes both the snapshot bytes and the snapshot's diagnostic state into the recovery. A lock that is replaced, removed or re-acquired while the confirmation is pending no longer matches those bytes and the recovery is refused ("the lock changed since the administrator confirmed it").
+- `perform_lock_release` (lockdiag.py): now requires `authorized_state` (the state the administrator actually confirmed) and, under the release exclusion, takes a fresh snapshot and revalidates **immediately before removal**: a live owner is always refused; a recovery authorized for a **stale** lock is refused if the same lock now diagnoses as **unknown** (renewed administrator verification required — e.g. its namespace identity stopped matching); the stronger-verified direction (authorized unknown, now stale) remains allowed; invalid authorizations (active/unlocked/bogus) are refused outright. The byte-identity check against the confirmed snapshot is retained, so concurrent acquisition, normal release and administrator recovery can never remove a newly acquired lock (a new payload differs in PID, PID-namespace, boot or process-start identity; byte-identical re-acquisition would require the dead original process itself).
+
+### Correction 2 — PID-namespace and boot identity verification
+
+Hostnames, PIDs and process start times are insufficient when different PID namespaces or host boot instances are involved (a recreated login pod or another container can share a hostname while having a distinct PID namespace; a rebooted node recycles PIDs and namespace inode numbers). Corrected in `locks.py`/`lockdiag.py`:
+
+- Lock payloads now record `pid_ns` (inode of `/proc/self/ns/pid`) and `boot_id` (`/proc/sys/kernel/random/boot_id`) alongside host, PID, process start and acquisition time; `check-lock` displays them (`namespace : pid-ns …, boot …` or "not recorded") and the structured `--json`/`status` output includes the fields.
+- Diagnostics draw `/proc`-based conclusions only after the hostname, PID-namespace and boot identity **all** match the inspecting process: same hostname with a different PID namespace classifies as **unknown** (never stale — a recorded PID absent from this namespace proves nothing about the original owner); a changed boot identity classifies as **unknown**; payloads predating identity recording (legacy) classify as **unknown**; PID reuse within the same namespace/boot is still distinguished via process-start identity (**stale**), and a full identity match is **active**. Diagnostics remain strictly read-only; recovery remains exclusively administrator-controlled (`check-lock`/`release-lock`), never an MCP tool.
+
+### Files changed
+
+`implementation/src/haai_rag/locks.py` (identity primitives `current_pid_ns`/`current_boot_id`; payload recording), `implementation/src/haai_rag/lockdiag.py` (`read_lock_snapshot`, namespace/boot classification, `authorized_state` revalidation in `perform_lock_release`), `implementation/src/haai_rag/cli.py` (snapshot-bound release-lock flow, namespace display), `implementation/README.md` (identity fields, state table, recovery description). Tests: new `testing/rag05/test_rag05_locksafety.py` (23 tests); `test_rag05.py`, `test_rag05_locks.py`, `testing/rag03/test_rag03.py` updated for the new payload fields and the `authorized_state` parameter (including a new legacy-payload-without-identity → unknown case). No changes to ingestion, retrieval, storage, maintenance, ownership or MCP functionality; no dependency changes.
+
+### Verification (commands, outcomes, evidence)
+
+Local (WSL, commit `0b015dc`): `bash testing/rag05/run_tests.sh` → RAG-05 **91/91 OK** (36 + 32 + 23 new: snapshot/diagnosis binding, CLI-level refusal when the lock is replaced or vanishes while the interactive confirmation is pending, state revalidation refusals and the allowed stronger-verified direction, invalid authorizations, concurrent recovery vs. acquisition through the real `O_EXCL` path (only the original stale lock can ever be removed; the replacement survives), same-hostname/different-namespace, dead-PID-in-foreign-namespace, changed boot identity, PID reuse, missing identity metadata (no namespace identity / no process start / no PID), payload recording of the new fields, `check-lock` human+JSON consistency incl. identity fields, active-owner refusal via CLI with all flags, unknown requiring the explicit idle assertion, valid stale recovery leaving knowledge state untouched, interactive confirmation, live service active/maintenance-exclusion/graceful-stop/restart), RAG-04 **21/21**, RAG-03 **37/37**, RAG-02 **38/38** — **187/187**. Evidence: `evidence/wsl-rag05-locksafety-suite.txt`.
+
+PRACE (state stamp `0b015dc` verified before testing):
+
+- **Regression job 3144** (cpu partition, hpc-lab-lenovo, 4 CPUs/8 GiB, COMPLETED 0:0, 15 min 45 s): all suites green on the compute node — RAG-05 91/91, RAG-04 21/21, RAG-03 37/37, RAG-02 38/38 (**187/187**), including the CLI-path confirmation-binding tests and every live MCP protocol test. Evidence: `evidence/prace-rag05-locksafety-job-3144.txt`.
+- **Cross-host lock with the new identity fields on real distinct hosts**: a debug job on the compute node left a serving lock recording `pid_ns` 4026533703 and its boot id; the owner was verified dead on the recorded host (`ps -p 24358` via srun); from the login pod `check-lock` reported **unknown** (cross-host) showing the recorded namespace/boot identity, and `release-lock --yes --i-have-verified-idle` removed exactly that lock with the knowledge state untouched; `serve` then started on the login pod, was diagnosed **active** with full identity verification (`identity: verified`, login-pod pid-ns 4026535039), refused `sync` while live with full guidance, passed the complete smoke-client protocol suite (10/10) through the SSH forward, and shut down gracefully with the lock released. The login pod's and compute node's PID namespaces differ exactly as the design anticipates; the same-hostname/different-namespace classification is covered deterministically by the unit tests. Evidence: `evidence/prace-rag05-locksafety-summary.txt`.
+
+### Remaining work, limitations and blockers
+
+- None blocking this follow-up. Known limitations: locks written by haai-rag versions before this patch (and before RAG-05) lack the namespace/boot identity fields and therefore always diagnose as `unknown` — the intended conservative behaviour; a lock whose owner ran in a different PID namespace (including a previous pod incarnation, even with an identical hostname) can never be diagnosed `stale` — administrators recover it via the explicit `--i-have-verified-idle` assertion; the release-coordination-file and mcp-1.30.0-cosmetic-noise limitations noted in the previous reports remain. Deferred (not implemented, not started): administrator dashboard, persistent hosting/monitoring, cluster-restart hooks, automatic recovery.
+- RAG-06 (agent-mediated demonstration and final design AC6 acceptance) is out of scope and not started.
+
+### Handover
+
+- Tested implementation: `0b015dc`, pushed to GitHub `main`; PRACE state stamp matches; evidence under `testing/rag05/evidence/`.
+- Next action: project-lead review of the lock-management safety corrections (and RAG-05 overall); then RAG-06 assignment.
+- Environment notes: `/proc/self/ns/pid` and `/proc/sys/kernel/random/boot_id` are unprivileged Linux interfaces and are available on both WSL and the PRACE login pod/compute nodes (verified by the payload recordings in the evidence above); non-Linux hosts without them record `null` identity fields and classify held locks as `unknown` (fail closed).
+
+**Project-lead acceptance:** Pending

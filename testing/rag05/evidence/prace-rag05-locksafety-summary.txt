@@ -1,0 +1,109 @@
+RAG-05 lock-management safety follow-up — PRACE verification (2026-12-19)
+=========================================================================
+
+Tested implementation commit (state stamp on the cluster, verified before
+testing): 0b015dc08c218a49a432a518f5d99432e4c77c3d (pushed to GitHub main)
+
+=== 1. Regression job 3144 (compute node, all suites) ===
+
+sacct: COMPLETED 0:0, 15 min 45 s, cpu partition, 4 CPUs / 8 GiB,
+2026-12-19T09:27:38 -> 09:43:23 UTC, MaxRSS ~950 MiB.
+
+  === state stamp ===
+  0b015dc08c218a49a432a518f5d99432e4c77c3d
+  === host: hpc-lab-lenovo ===
+  RAG-05 suite (incl. live MCP server/client protocol tests): 91/91 OK
+    (36 RAG-05 + 32 lock-management + 23 lock-safety follow-up tests:
+    snapshot-bound confirmation incl. the actual CLI path with the lock
+    swapped while the interactive prompt is pending, state revalidation
+    between confirmation and removal, concurrent recovery vs real O_EXCL
+    acquisition, same-hostname/different-PID-namespace, changed boot
+    identity, PID reuse, missing identity metadata, active/unknown
+    refusals, valid recovery, live service lifecycle)
+  RAG-04 regression suite: 21/21 OK
+  RAG-03 regression suite: 37/37 OK
+  RAG-02 regression suite: 38/38 OK
+  === suite exit status: 0 ===
+
+Full output: prace-rag05-locksafety-job-3144.txt (onnxruntime
+pthread_setaffinity warnings therein are the known cosmetic Slurm-cgroup
+noise documented since RAG-03).
+
+=== 2. Cross-host lock with the new identity fields (real distinct hosts) ===
+
+A bounded debug job on the compute node built the synthetic alpha bundle,
+started `haai-rag serve` and left the lock behind when the step ended. The
+payload now records PID-namespace and boot identity:
+
+  {"kind": "serving", "host": "hpc-lab-lenovo", "pid": 24358,
+   "pid_ns": 4026533703,
+   "boot_id": "b7802804-3b97-4263-ba62-4c9b58a7b329",
+   "process_start": 8161942, "started": "2026-12-19T09:27:58+00:00",
+   "command": "serve"}
+
+Owner verified dead on the recorded host (short srun: `ps -p 24358` ->
+not running on hpc-lab-lenovo).
+
+From the login pod:
+
+  $ haai-rag check-lock --bundle scratch/crosshost
+    state      : unknown
+    namespace  : pid-ns 4026533703, boot b7802804…
+    identity   : not verified (process-start 8161942)
+    detail     : the lock was acquired on host 'hpc-lab-lenovo'; owner
+                 liveness cannot be verified from 'slurm-login-…'
+    next action: … verify on the recorded host … then recover with
+                 'haai-rag release-lock … --i-have-verified-idle'
+
+Administrator recovery (explicit idle assertion after the on-node
+verification):
+
+  $ haai-rag release-lock --bundle scratch/crosshost \
+        --yes --i-have-verified-idle
+    removed the unknown lock … (owner: kind=serving, host=hpc-lab-lenovo,
+    pid=24358 …); the database, documents, manifest and configuration
+    were not touched
+    knowledge state: initialized, 3 document(s), 6 chunk(s),
+    consistency=ok, compatibility=ok
+  $ haai-rag check-lock --bundle scratch/crosshost
+    state      : unlocked
+
+=== 3. Login-pod live service after recovery (bounded smoke) ===
+
+  $ haai-rag serve --bundle scratch/crosshost --port 8044   (login pod)
+    lock      : acquired (exclusive serving lock, held for the service
+                lifetime)
+
+While live, from the login pod (same host — full identity match):
+
+  $ haai-rag check-lock --bundle scratch/crosshost
+    state      : active
+    namespace  : pid-ns 4026535039, boot f53ab682…
+    identity   : verified (process-start 155966500)
+
+  $ haai-rag sync --bundle scratch/crosshost
+    error: cannot acquire the bundle lock … the live MCP service holds
+    this instance … diagnose with 'haai-rag check-lock' … recover
+    explicitly with 'haai-rag release-lock'   (maintenance exclusion)
+
+From the local workstation through `ssh -N -L 8044:127.0.0.1:8044`:
+
+  mcp_smoke_client.py --url http://127.0.0.1:8044/mcp \
+      --query "maximum walltime on AlphaGrid"
+    initialize / tool discovery (exactly retrieve_docs) / structured
+    retrieval / result fields / empty query / wrong-typed argument /
+    extra argument / admin tool call: ALL PASS
+
+Graceful stop: `kill -TERM <pid>` -> "service stopped; serving lock
+released", exit 0, lock file gone (check-lock: unlocked).
+
+Cleanup: SSH forward closed; scratch bundle and server logs removed; no
+haai processes remain on the login pod; ~/haai-rag05-test retains only
+the synced snapshot, state stamp and job output.
+
+Note: the login pod's PID namespace (4026535039) differs from the compute
+node's (4026533703) exactly as the design anticipates — the same-hostname/
+different-namespace classification is covered deterministically by the
+unit tests (test_rag05_locksafety.ProcessIdentityTests), and the
+cross-host case above demonstrates the conservative unknown outcome on
+real hosts.
