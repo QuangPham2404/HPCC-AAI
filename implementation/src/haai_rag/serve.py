@@ -11,11 +11,13 @@ admin tools and accepts no per-query configuration overrides — Top-K,
 threshold and instance selection come exclusively from the bundle's
 administrator configuration.
 
-Lifecycle (RAG-DESIGN.md §8.2, task O3):
+Lifecycle (RAG-DESIGN.md §8.2; RAG-LOCK-DESIGN.md):
 
 1. Acquire the bundle's exclusive lock as the live service (``serving_lock``)
    — atomic, held for the whole service lifetime, mutually exclusive with
-   build/sync/rebuild/adopt in both directions.
+   build/sync/rebuild/adopt in both directions. No expiry, no automatic
+   stale-lock recovery: a leftover lock from a previous crash blocks startup
+   until an administrator recovers it explicitly with ``haai-rag release-lock``.
 2. Validate readiness (ownership, manifest, indexing compatibility,
    manifest↔index consistency, no interrupted rebuild) — fail closed with
    corrective admin actions; never auto-build, adopt, sync or rebuild.
@@ -300,6 +302,7 @@ def _print_startup(
             f"{readiness.get('documents')} document(s), "
             f"{readiness.get('chunks')} chunk(s)"
         ),
+        "  lock      : acquired (exclusive serving lock, held for the service lifetime)",
     ]
     if not loopback:
         lines.append(

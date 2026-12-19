@@ -1,16 +1,20 @@
 """Administrator CLI for HAAI RAG instances.
 
-Commands (RAG-DESIGN.md §9.2): build initializes an instance's knowledge
-state from its bundle; sync incrementally reconciles it with the current
-documents; rebuild regenerates it from scratch (recovery and incompatible
-changes); status reports maintenance state read-only; search runs a
-read-only semantic retrieval (the local test harness for the RAG-04
-pipeline); serve runs the query-only MCP server exposing retrieve_docs over
-Streamable HTTP (RAG-05).
+Commands (RAG-DESIGN.md §9.2, RAG-LOCK-DESIGN.md §5): build initializes an
+instance's knowledge state from its bundle; sync incrementally reconciles it
+with the current documents; rebuild regenerates it from scratch (recovery
+and incompatible changes); status reports maintenance state read-only,
+including the lock diagnosis; search runs a read-only semantic retrieval
+(the local test harness for the RAG-04 pipeline); serve runs the query-only
+MCP server exposing retrieve_docs over Streamable HTTP (RAG-05);
+check-lock reports the read-only lock diagnosis (human or JSON);
+release-lock is the explicit administrator recovery of a verified idle
+bundle's leftover lock — never a live owner's lock.
 
-Exit codes: 0 success; 1 operational failure (including maintenance-lock
-conflicts and retrieval state errors); 2 invalid configuration, usage or
-input errors (including invalid queries).
+Exit codes: 0 success (including 'nothing to release' and 'already
+released'); 1 operational failure (including lock conflicts, refusals to
+release a live owner's or changed lock, and retrieval state errors);
+2 invalid configuration, usage or input errors (including invalid queries).
 """
 
 from __future__ import annotations
@@ -21,7 +25,6 @@ import sys
 
 from . import __version__
 from .errors import ConfigError, HaaiRagError, InvalidQueryError
-
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -108,8 +111,42 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    return parser
+    check_lock_parser = subparsers.add_parser(
+        "check-lock",
+        help="report the read-only lock diagnosis for a bundle (never mutates anything)",
+    )
+    add_bundle(check_lock_parser, "knowledge bundle directory whose lock to inspect")
+    check_lock_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print the structured diagnosis as JSON (dashboard-compatible)",
+    )
 
+    release_lock_parser = subparsers.add_parser(
+        "release-lock",
+        help=(
+            "explicit administrator recovery: remove a leftover lock of a "
+            "verified idle bundle (never a live owner's lock)"
+        ),
+    )
+    add_bundle(release_lock_parser, "knowledge bundle directory to recover")
+    release_lock_parser.add_argument(
+        "--yes",
+        action="store_true",
+        help="non-interactive confirmation of the release (for stale locks)",
+    )
+    release_lock_parser.add_argument(
+        "--i-have-verified-idle",
+        action="store_true",
+        help=(
+            "assert that you independently verified (on the recorded host or "
+            "via the job system) that no process is serving or maintaining "
+            "this bundle; required for locks whose owner cannot be verified "
+            "from this host"
+        ),
+    )
+
+    return parser
 
 def _print_sync(report) -> None:
     print(f"synced knowledge state for bundle {report.bundle_dir}")
@@ -133,6 +170,30 @@ def _print_sync(report) -> None:
     )
     print(f"  duration  : {report.duration_seconds:.2f}s")
 
+def _print_lock_section(
+    state: str,
+    holder: dict | None,
+    detail: str | None,
+    action: str | None,
+) -> None:
+    """Human-readable lock diagnosis, shared by status and check-lock."""
+    labels = {
+        "unlocked": "free (unlocked)",
+        "active": "HELD — owner active",
+        "stale": "HELD — STALE (owner gone, recovery required)",
+        "unknown": "HELD — owner UNKNOWN (investigate; fails closed)",
+    }
+    print(f"  lock       : {labels.get(state, state)}")
+    if state != "unlocked" and holder is not None:
+        print(
+            f"    holder: kind={holder.get('kind', 'maintenance (or unknown)')}, "
+            f"command={holder.get('command')}, host={holder.get('host')}, "
+            f"pid={holder.get('pid')}, started={holder.get('started')}"
+        )
+    if detail:
+        print(f"    diagnosis: {detail}")
+    if action:
+        print(f"    next    : {action}")
 
 def _print_status(report) -> None:
     print(f"status of bundle {report.bundle_dir} (name: {report.name})")
@@ -141,6 +202,9 @@ def _print_status(report) -> None:
     print(f"  storage     : {report.storage_directory}")
     if not report.initialized:
         print("  state       : NOT INITIALIZED — run 'haai-rag build'")
+        _print_lock_section(
+            report.lock_state, report.lock_info, report.lock_detail, report.lock_action
+        )
         return
     print(f"  state       : initialized {report.created_at}, last update {report.updated_at}")
     print(
@@ -190,15 +254,181 @@ def _print_status(report) -> None:
     print(f"  ownership  : {ownership_labels.get(report.ownership, report.ownership)}")
     if report.instance_id:
         print(f"    instance : {report.instance_id}")
-    print(f"  lock       : {'HELD' if report.lock_held else 'free'}")
-    if report.lock_info:
-        info = report.lock_info
-        print(
-            f"    holder: kind={info.get('kind', 'maintenance')}, "
-            f"command={info.get('command')}, host={info.get('host')}, "
-            f"pid={info.get('pid')}, started={info.get('started')}"
-        )
+    _print_lock_section(
+        report.lock_state, report.lock_info, report.lock_detail, report.lock_action
+    )
 
+def _print_check_lock(config, diagnosis) -> None:
+    print(f"lock diagnosis for bundle {config.bundle_dir} (name: {config.name})")
+    print(f"  state      : {diagnosis.state}")
+    if diagnosis.state != "unlocked":
+        print(f"  kind       : {diagnosis.kind or 'unknown (legacy or malformed payload)'}")
+        print(f"  command    : {diagnosis.command}")
+        print(f"  host       : {diagnosis.host}")
+        print(f"  pid        : {diagnosis.pid}")
+        print(f"  started    : {diagnosis.started}")
+        if diagnosis.process_start is None:
+            print("  identity   : not recorded (cannot verify the original process)")
+        else:
+            print(
+                f"  identity   : {'verified' if diagnosis.identity_verified else 'not verified'}"
+                f" (process-start {diagnosis.process_start})"
+            )
+        if diagnosis.age_seconds is not None:
+            print(f"  age        : {round(diagnosis.age_seconds)}s (age is context only, never evidence of death)")
+    if diagnosis.detail:
+        print(f"  detail     : {diagnosis.detail}")
+    print(f"  next action: {diagnosis.recommended_action}")
+
+def _confirm(prompt: str) -> bool:
+    try:
+        answer = input(f"{prompt} [y/N]: ")
+    except EOFError:
+        return False
+    return answer.strip().lower() in ("y", "yes")
+
+def _handle_check_lock(args) -> int:
+    from .config import load_config
+    from .lockdiag import diagnose_lock
+
+    config = load_config(args.bundle)
+    diagnosis = diagnose_lock(config.bundle_dir)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "bundle_dir": str(config.bundle_dir),
+                    "name": config.name,
+                    "lock": diagnosis.to_dict(),
+                },
+                indent=2,
+            )
+        )
+    else:
+        _print_check_lock(config, diagnosis)
+    return 0
+
+def _handle_release_lock(args) -> int:
+
+    from .config import load_config
+    from .lockdiag import (
+        ACTIVE,
+        STALE,
+        UNLOCKED,
+        diagnose_lock,
+        perform_lock_release,
+    )
+    from .locks import lock_path
+
+    config = load_config(args.bundle)
+    path = lock_path(config.bundle_dir)
+    diagnosis = diagnose_lock(config.bundle_dir)
+
+    if diagnosis.state == UNLOCKED:
+        print(
+            f"no lock present on {config.bundle_dir}; nothing to release "
+            f"(this is not proof that the knowledge state is ready — check "
+            f"'haai-rag status --bundle {config.bundle_dir}')"
+        )
+        return 0
+
+    _print_check_lock(config, diagnosis)
+
+    if diagnosis.state == ACTIVE:
+        print(
+            "refused: the lock's owner is live; an active owner's lock is "
+            "never released — stop the owner and let it release its own lock",
+            file=sys.stderr,
+        )
+        return 1
+
+    if diagnosis.state == STALE:
+        if not args.yes:
+            if not _confirm(
+                "Remove this confirmed-stale lock? The knowledge state is "
+                "left untouched"
+            ):
+                print("aborted; the lock was left in place")
+                return 1
+    else:  # unknown: the administrator must independently establish idleness
+        print(
+            "\nBefore releasing an unverified lock you must independently "
+            "establish that the bundle is idle: on the recorded host (or via "
+            "the job system) confirm that no 'haai-rag serve' or maintenance "
+            "process is using this bundle."
+        )
+        confirmed = False
+        if args.yes and args.i_have_verified_idle:
+            confirmed = True
+        else:
+            try:
+                answer = input(
+                    "If you have verified the bundle is idle, type 'release' "
+                    "to confirm: "
+                )
+            except EOFError:
+                answer = ""
+            confirmed = answer.strip() == "release"
+        if not confirmed:
+            print(
+                "aborted; the lock was left in place. Recover with:\n"
+                f"  haai-rag release-lock --bundle {config.bundle_dir} "
+                f"--yes --i-have-verified-idle"
+            )
+            return 1
+
+    expected_raw = path.read_bytes()
+    result = perform_lock_release(config.bundle_dir, expected_raw=expected_raw)
+    if result.outcome == "refused":
+        print(f"{result.detail}", file=sys.stderr)
+        return 1
+    print(result.detail)
+    if result.outcome == "already-released":
+        return 0
+
+    # Design §5.2 step 6: validate the knowledge state after recovery.
+    from .maintenance import status as maintenance_status
+
+    try:
+        report = maintenance_status(config.bundle_dir)
+    except HaaiRagError as exc:
+        print(
+            f"lock removed, but the knowledge state could not be inspected "
+            f"({exc}); run 'haai-rag status --bundle {config.bundle_dir}' "
+            f"before restarting the service"
+        )
+        return 0
+    print(
+        f"knowledge state: "
+        f"{'initialized' if report.initialized else 'NOT INITIALIZED'}, "
+        f"{report.documents} document(s), {report.chunks} chunk(s), "
+        f"consistency={'ok' if report.consistent else (report.consistency_detail or 'unknown')}, "
+        f"compatibility={report.compatibility}"
+    )
+    if report.compatibility == "rebuild_required":
+        print(
+            f"  the persisted index is incompatible with the configuration — "
+            f"run 'haai-rag rebuild --bundle {config.bundle_dir}' before "
+            f"starting the service"
+        )
+    elif not report.initialized:
+        print(
+            f"  run 'haai-rag build --bundle {config.bundle_dir}' before "
+            f"starting the service"
+        )
+    elif report.consistent is False:
+        print(
+            f"  the index and manifest disagree (a crashed maintenance "
+            f"operation may have left inconsistent state) — run 'haai-rag "
+            f"rebuild --bundle {config.bundle_dir}' before starting the "
+            f"service"
+        )
+    else:
+        print(
+            f"  validate with 'haai-rag status --bundle {config.bundle_dir}' "
+            f"and restart the service when ready"
+        )
+    return 0
 
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
@@ -223,11 +453,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  storage           : {report.storage_directory}")
             print(f"  manifest          : {report.manifest_path}")
             print(f"  duration          : {report.duration_seconds:.2f}s")
+            print("  lock              : acquired and released normally")
             return 0
         if args.command == "sync":
             from .maintenance import sync
 
             _print_sync(sync(args.bundle))
+            print("  lock              : acquired and released normally")
             return 0
         if args.command == "rebuild":
             from .maintenance import rebuild
@@ -246,12 +478,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  storage           : {report.storage_directory}")
             print(f"  manifest          : {report.manifest_path}")
             print(f"  duration          : {report.duration_seconds:.2f}s")
+            print("  lock              : acquired and released normally")
             return 0
         if args.command == "status":
             from .maintenance import status
 
             _print_status(status(args.bundle))
             return 0
+        if args.command == "check-lock":
+            return _handle_check_lock(args)
+        if args.command == "release-lock":
+            return _handle_release_lock(args)
         if args.command == "adopt":
             from .maintenance import adopt
 
@@ -268,6 +505,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  chunks      : {report.chunks}")
             print(f"  storage     : {report.storage_directory}")
             print(f"  manifest    : {report.manifest_path}")
+            print("  lock        : acquired and released normally")
             return 0
         if args.command == "search":
             from .retrieve import Retriever
@@ -315,7 +553,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 2
-
 
 if __name__ == "__main__":
     sys.exit(main())

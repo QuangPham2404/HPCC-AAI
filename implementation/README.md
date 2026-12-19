@@ -102,7 +102,9 @@ implementation/.venv/bin/haai-rag status --bundle /path/to/my-cluster-rag
 | `build` | Initialize `chroma_data/` + `manifest.json` from the bundle. Refuses to touch existing state; cleans up completely on failure. |
 | `sync` | Incrementally reconcile database and manifest with the current documents: insert new, replace modified (detected by SHA-256 content hash, independent of timestamps), remove deleted, skip unchanged (their chunk IDs and stored embeddings are preserved — no re-embedding). No-op when nothing changed. |
 | `rebuild` | Regenerate the whole index from the current documents into a staging directory and swap it in only on success. Recovery path for corrupted state and for embedding-model changes (embedding spaces are never mixed). Existing storage and rebuild leftovers must carry a verified ownership marker. |
-| `status` | Read-only report: state, document/chunk counts, manifest↔index consistency, pending changes, configuration compatibility, ownership, retrieval settings, lock state. Never mutates, never instantiates the embedding function (no model downloads). |
+| `status` | Read-only report: state, document/chunk counts, manifest↔index consistency, pending changes, configuration compatibility, ownership, retrieval settings, lock diagnosis. Never mutates, never instantiates the embedding function (no model downloads). |
+| `check-lock` | Read-only lock diagnosis (`unlocked`/`active`/`stale`/`unknown` with owner metadata and recommended action); `--json` emits the dashboard-ready structured report. Never mutates anything. |
+| `release-lock` | Explicit administrator recovery of a leftover lock: requires confirmation (plus `--i-have-verified-idle` for unverifiable owners), refuses live owners and changed locks, serializes competing recoveries, leaves knowledge state untouched and validates it read-only afterwards. |
 | `adopt` | Take verified ownership of a pre-ownership-tracking database (adoption procedure; see storage-path safety and ownership below). |
 | `search` | Read-only semantic retrieval (the local test entry for the RAG-04 pipeline): embeds the query with the same default MiniLM space used at ingestion and returns the nearest stored chunks. `--json` prints the structured result contract. |
 | `serve` | Run the query-only MCP server (RAG-05): Streamable HTTP, exactly one tool `retrieve_docs(query)`, bound to one bundle for the process lifetime. Optional `--host`/`--port` override `service.*` for this invocation. Ctrl-C/SIGTERM stops it gracefully and releases the serving lock. |
@@ -152,7 +154,7 @@ implementation/.venv/bin/haai-rag serve --bundle /path/to/my-cluster-rag --port 
 - **Effective endpoint:** printed at startup (default `http://127.0.0.1:8000/mcp`; configured through the bundle's `service` section). Bind failures and port conflicts exit with code 1 and a clear message. A non-loopback bind prints an explicit warning (the PoC has no authentication — never expose it publicly).
 - **Lifecycle:** native foreground process with ordinary user permissions — no container, daemon supervisor or separate mandatory configuration file. Start: `serve`; stop: Ctrl-C or `SIGTERM` (graceful, releases the serving lock, exit 0); restart: run `serve` again. Configuration/service changes apply only after an explicit restart; retrieval- and service-only changes never require reindexing.
 - **Readiness:** before serving, ownership, manifest, indexing compatibility, manifest↔index consistency and interrupted-rebuild leftovers are validated (fail closed with the corrective admin action; nothing is auto-built/adopted/synced/recovered).
-- **Maintenance boundary:** the server holds the bundle's maintenance lock (`.haai-maintenance.lock`, `kind: serving`) for its whole lifetime — atomically mutually exclusive with `build`/`sync`/`rebuild`/`adopt` and with a second server on the same bundle, in both directions. Serving locks are never evicted because of age; a holder on the same host that is provably dead (PID gone or reused) is recovered automatically, anything else fails closed with manual-recovery instructions (`rm <bundle>/.haai-maintenance.lock` after verifying no process serves the bundle — the documented crash recovery for a hard-killed server).
+- **Maintenance boundary:** the server holds the bundle's exclusive lock (`.haai-maintenance.lock`, `kind: serving`) for its whole lifetime — atomically mutually exclusive with `build`/`sync`/`rebuild`/`adopt` and with a second server on the same bundle, in both directions. There is **no lock expiry and no automatic stale-lock recovery** (RAG-LOCK-DESIGN.md): a leftover lock from a hard crash blocks all conflicting operations regardless of age until an administrator recovers it explicitly with `haai-rag release-lock` (see [Lock diagnostics and recovery](#lock-diagnostics-and-recovery)).
 - **Agreed workflow:** stop → edit documents/configuration → `sync`/`rebuild` → `status`/validate → restart. No hot reload, no concurrent database mutation, brief downtime expected.
 - **Client registration** (OpenCode, Streamable HTTP `url` type; SSH-forward `127.0.0.1` reaches a remote server): see [testing/rag05/README.md](../testing/rag05/README.md) for the configuration snippet, the independent smoke client and the PRACE remote-check procedure.
 - **Plug-and-play instances:** one bundle + one `serve` process per cluster (distinct `service` settings/ports); same unchanged code, independent databases, locks and endpoints. Stopping or maintaining one instance never affects another.
@@ -190,7 +192,29 @@ haai-rag adopt  --bundle ./my-cluster-rag    # verified adoption (see below)
 - `rebuild` builds into a staging directory, swaps it in, **verifies** the swapped database (chunk count and staged manifest) and only then commits the new manifest with an atomic replace. The previous database is kept aside as `chroma_data.rebuild-old` until the commit succeeds; any failure during staging, the swap, verification or the manifest replacement restores the previous valid database and manifest, and an incomplete recovery preserves the backup with precise instructions. Leftovers from an interrupted rebuild (e.g. a killed job) are reconciled at the next rebuild start: if the commit never happened the previous database is restored, if it did the stale backup is discarded.
 - `sync` refuses to run when the manifest and index disagree, or when a document's rollback data cannot be captured — it tells you to run `rebuild` instead of silently healing inconsistent state.
 - After a `rebuild`, any process that still holds the old database open must reopen it (the CLI does; long-running consumers follow the stop → maintain → restart lifecycle of RAG-DESIGN.md §8.2).
-- The bundle lock is the coordination boundary between maintenance and the MCP server (RAG-05): every mutating command holds it while running, and `haai-rag serve` holds it as the live service (`kind: serving`) for its whole lifetime, so serving and maintenance are mutually exclusive in both directions. Overlapping maintenance on the same instance is refused with the holder's identity; maintenance locks older than one hour are treated as stale (e.g. left by a killed job) and are broken with a warning, while serving locks are never evicted because of age.
+- The bundle lock is the coordination boundary between maintenance and the MCP server (RAG-05): every mutating command holds it while running, and `haai-rag serve` holds it as the live service (`kind: serving`) for its whole lifetime, so serving and maintenance are mutually exclusive in both directions. Overlapping maintenance on the same instance is refused with the holder's identity. Per [RAG-LOCK-DESIGN.md](../planning/design/RAG-LOCK-DESIGN.md) there is no expiry and no automatic stale-lock recovery — see the next section.
+
+#### Lock diagnostics and recovery (RAG-LOCK-DESIGN.md)
+
+Locks are acquired and released automatically by `serve`, `build`, `sync`, `rebuild` and `adopt` — administrators never manage them manually during ordinary operation. A hard crash (SIGKILL, host loss, interrupted Slurm job, login-pod recreation) can leave the lock behind; its presence then blocks every conflicting operation **regardless of its age, content or diagnostic state**, until explicit administrator recovery:
+
+```bash
+haai-rag check-lock --bundle ./my-cluster-rag          # read-only diagnosis (human)
+haai-rag check-lock --bundle ./my-cluster-rag --json   # structured (dashboard-ready)
+haai-rag release-lock --bundle ./my-cluster-rag        # explicit recovery (asks for confirmation)
+haai-rag status --bundle ./my-cluster-rag              # includes the same lock diagnosis
+```
+
+`check-lock`/`status` report one of four states, computed from the recorded owner metadata (kind, command, host, PID, process-start identity, acquisition time — age is context only, never evidence of death):
+
+| State | Meaning | Recovery |
+| --- | --- | --- |
+| `unlocked` | no lock present | nothing to do (not proof of readiness) |
+| `active` | owner confirmed running (same host, PID + process-start identity match; PID reuse is distinguished) | never remove — stop the owner and let it release its own lock |
+| `stale` | owner confirmed gone (same host, recorded PID absent or reused by a different process) | `release-lock` after confirmation |
+| `unknown` | identity/liveness not verifiable from this host (cross-host lock, legacy/malformed payload, permission failure) | verify idleness on the recorded host (or via the job system), then `release-lock --i-have-verified-idle` |
+
+`release-lock` is the only sanctioned removal path for a lock its owner did not release. It prints the diagnosis, requires explicit confirmation (`--yes` or interactive; `--i-have-verified-idle` additionally for `unknown`), then — under a release-coordination file that serializes competing recoveries — re-diagnoses the lock and removes it only if the owner is not demonstrably active and the lock bytes are identical to the ones the administrator confirmed. A newly acquired lock therefore can never be removed by a stale diagnosis; the database, documents, manifest and configuration are never touched, and the command finishes with a read-only knowledge-state validation plus the recommended next step (`status`/`rebuild`/`build`) before the service is restarted. A verified active owner has no bypass.
 
 #### Typical maintenance workflow
 
@@ -215,7 +239,8 @@ implementation/src/haai_rag/
   ingest.py       # discovery, load/chunk helpers, ownership-aware cleanup and the build operation
   maintenance.py  # sync, rebuild, status and adopt operations
   ownership.py    # generated-state ownership marker (instance identity)
-  locks.py        # per-instance bundle lock (maintenance + serving, RAG-05 boundary)
+  locks.py        # per-instance bundle lock: atomic acquisition, normal release, no expiry
+  lockdiag.py     # read-only lock diagnostics + administrator-controlled recovery (RAG-LOCK-DESIGN)
   retrieve.py     # read-only semantic retrieval pipeline (RAG-04)
   serve.py        # query-only MCP server over Streamable HTTP (RAG-05)
   cli.py          # haai-rag command-line interface

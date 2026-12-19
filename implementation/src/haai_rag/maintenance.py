@@ -11,8 +11,12 @@ RAG-03 operations on top of the RAG-02 state (RAG-DESIGN.md §5.2–5.4, §8):
 - ``status`` is read-only: it never mutates state and never instantiates the
   embedding function (no model downloads).
 
-All mutating operations hold the per-bundle maintenance lock (locks.py),
-which is the coordination boundary RAG-05's server will enforce.
+All mutating operations hold the per-bundle lock (locks.py) for their whole
+duration; the MCP server holds the same lock as the live service, so serving
+and maintenance are mutually exclusive in both directions. There is no lock
+expiry and no automatic stale-lock recovery (RAG-LOCK-DESIGN.md): a leftover
+lock blocks operations until an administrator recovers it explicitly with
+'haai-rag release-lock', informed by the read-only diagnosis in lockdiag.py.
 """
 
 from __future__ import annotations
@@ -33,7 +37,8 @@ from .ingest import (
     remove_generated_path,
     write_state,
 )
-from .locks import maintenance_lock, read_lock
+from .lockdiag import UNLOCKED, diagnose_lock
+from .locks import maintenance_lock
 from .manifest import (
     MANIFEST_VERSION,
     compatibility_relevant,
@@ -145,6 +150,9 @@ class StatusReport:
     indexing: dict[str, Any] = field(default_factory=dict)
     lock_held: bool = False
     lock_info: dict[str, Any] | None = None
+    lock_state: str = "unlocked"
+    lock_detail: str | None = None
+    lock_action: str | None = None
     ownership: str = "unknown"
     instance_id: str | None = None
 
@@ -170,8 +178,13 @@ class StatusReport:
             "compatibility_detail": self.compatibility_detail,
             "retrieval": dict(self.retrieval),
             "indexing": dict(self.indexing),
-            "lock_held": self.lock_held,
-            "lock_info": self.lock_info,
+            "lock": {
+                "held": self.lock_held,
+                "state": self.lock_state,
+                "holder": self.lock_info,
+                "detail": self.lock_detail,
+                "recommended_action": self.lock_action,
+            },
             "ownership": self.ownership,
             "instance_id": self.instance_id,
         }
@@ -829,7 +842,7 @@ def status(bundle_dir: str | Path) -> StatusReport:
     """Read-only maintenance report (never mutates, never embeds)."""
 
     config = load_config(bundle_dir)
-    lock_info = read_lock(config.bundle_dir)
+    lock_diagnosis = diagnose_lock(config.bundle_dir)
     report = StatusReport(
         bundle_dir=str(config.bundle_dir),
         name=config.name,
@@ -839,8 +852,25 @@ def status(bundle_dir: str | Path) -> StatusReport:
         initialized=config.manifest_path.exists() and config.storage_directory.is_dir(),
         retrieval=config.retrieval_settings(),
         indexing=indexing_signature(config),
-        lock_held=lock_info is not None,
-        lock_info=lock_info,
+        lock_held=lock_diagnosis.state != UNLOCKED,
+        lock_info=(
+            lock_diagnosis.holder
+            if lock_diagnosis.holder is not None
+            else (
+                {
+                    "kind": lock_diagnosis.kind,
+                    "command": lock_diagnosis.command,
+                    "host": lock_diagnosis.host,
+                    "pid": lock_diagnosis.pid,
+                    "started": lock_diagnosis.started,
+                }
+                if lock_diagnosis.state != UNLOCKED
+                else None
+            )
+        ),
+        lock_state=lock_diagnosis.state,
+        lock_detail=lock_diagnosis.detail,
+        lock_action=lock_diagnosis.recommended_action,
     )
     if not report.initialized:
         report.compatibility = "not_initialized"

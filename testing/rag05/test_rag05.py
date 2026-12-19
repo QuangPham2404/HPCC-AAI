@@ -40,7 +40,6 @@ from haai_rag.locks import (
     maintenance_lock,
     read_lock,
     serving_lock,
-    holder_liveness,
     SERVING_KIND,
     MAINTENANCE_KIND,
 )
@@ -283,18 +282,30 @@ class LockCoordinationTests(unittest.TestCase):
             with self.assertRaises(MaintenanceLockError) as ctx:
                 sync(self.bundle)
             self.assertIn("live MCP service", str(ctx.exception))
+            self.assertIn("check-lock", str(ctx.exception))
             self.assertTrue(lock.exists(), "aged serving lock must not be broken")
         finally:
             lock.unlink(missing_ok=True)
 
-    def test_provably_dead_serving_lock_is_recovered_automatically(self):
+    def test_confirmed_dead_owner_is_never_automatically_removed(self):
+        # RAG-LOCK-DESIGN.md: no liveness-based takeover. Same host and a
+        # recorded PID that no longer exists still blocks maintenance until
+        # an administrator recovers the lock explicitly.
+        from haai_rag.lockdiag import STALE, diagnose_lock, perform_lock_release
+
         lock = lock_path(self.bundle)
-        # Same host, recorded PID does not exist: provably dead.
         lock.write_text(json.dumps(lock_payload(kind=SERVING_KIND)))
-        self.assertEqual(holder_liveness(json.loads(lock.read_text())), "dead")
-        with maintenance_lock(self.bundle, command="sync") as info:
-            self.assertTrue(info["broke_stale_lock"])
-            self.assertTrue(lock.exists())
+        try:
+            self.assertEqual(diagnose_lock(self.bundle).state, STALE)
+            with self.assertRaises(MaintenanceLockError) as ctx:
+                sync(self.bundle)
+            self.assertIn("release-lock", str(ctx.exception))
+            self.assertTrue(lock.exists(), "a stale lock must never be removed automatically")
+        finally:
+            result = perform_lock_release(
+                self.bundle, expected_raw=lock.read_bytes()
+            )
+            self.assertEqual(result.outcome, "released")
         self.assertFalse(lock.exists())
 
     def test_serving_lock_on_unprovable_holder_fails_closed(self):
@@ -306,7 +317,7 @@ class LockCoordinationTests(unittest.TestCase):
         try:
             with self.assertRaises(MaintenanceLockError) as ctx:
                 sync(self.bundle)
-            self.assertIn("rm", str(ctx.exception))
+            self.assertIn("release-lock", str(ctx.exception))
             self.assertTrue(lock.exists())
         finally:
             lock.unlink(missing_ok=True)
@@ -321,12 +332,22 @@ class LockCoordinationTests(unittest.TestCase):
         finally:
             lock.unlink(missing_ok=True)
 
-    def test_stale_maintenance_lock_is_broken_by_serving(self):
+    def test_aged_maintenance_lock_blocks_serving_until_recovered(self):
+        from haai_rag.lockdiag import UNKNOWN, diagnose_lock, perform_lock_release
+
         lock = lock_path(self.bundle)
         lock.write_text(json.dumps(lock_payload(kind=MAINTENANCE_KIND, host="oldhost")))
         age_lock_file(lock, 2 * 3600)
-        with serving_lock(self.bundle) as info:
-            self.assertTrue(info["broke_stale_lock"])
+        try:
+            with self.assertRaises(MaintenanceLockError) as ctx:
+                with serving_lock(self.bundle):
+                    pass
+            self.assertIn("maintenance is in progress", str(ctx.exception))
+            self.assertTrue(lock.exists())
+            self.assertEqual(diagnose_lock(self.bundle).state, UNKNOWN)
+        finally:
+            result = perform_lock_release(self.bundle, expected_raw=lock.read_bytes())
+            self.assertEqual(result.outcome, "released")
         self.assertFalse(lock.exists())
 
     def test_concurrent_acquire_attempts_cannot_overlap(self):
@@ -678,6 +699,11 @@ class ServiceLifecycleTests(unittest.TestCase):
         second.assert_stopped_cleanly()
 
     def test_hard_crash_leaves_recoverable_lock(self):
+        # RAG-LOCK-DESIGN.md: a hard crash leaves the lock in place; nothing
+        # removes it automatically; an administrator recovers explicitly and
+        # the service restarts.
+        from haai_rag.lockdiag import STALE, diagnose_lock, perform_lock_release
+
         bundle = copy_fixture("cluster_alpha")
         build(bundle)
         port = free_port()
@@ -687,12 +713,16 @@ class ServiceLifecycleTests(unittest.TestCase):
         server.proc.wait()
         # The lock survives a hard crash (fail closed)...
         self.assertTrue(lock_path(bundle).exists())
-        # ...and maintenance is refused until the holder is provably dead or
-        # the administrator intervenes. Same host + dead PID = provably dead,
-        # so sync recovers automatically and reconciliation can proceed.
+        # ...maintenance is refused while the leftover lock exists...
+        with self.assertRaises(MaintenanceLockError):
+            sync(bundle)
+        # ...the diagnosis identifies it as stale (same host, dead PID)...
+        self.assertEqual(diagnose_lock(bundle).state, STALE)
+        # ...and explicit administrator recovery unblocks maintenance.
+        result = perform_lock_release(bundle, expected_raw=lock_path(bundle).read_bytes())
+        self.assertEqual(result.outcome, "released")
         report = sync(bundle)
         self.assertEqual((report.added, report.modified, report.deleted), ([], [], []))
-        self.assertFalse(lock_path(bundle).exists())
         restarted = ServerProcess(bundle, port).wait_ready()
         restarted.assert_stopped_cleanly()
 

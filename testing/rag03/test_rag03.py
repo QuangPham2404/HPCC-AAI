@@ -394,16 +394,35 @@ class FailurePreservationTests(unittest.TestCase):
             lock.unlink(missing_ok=True)
         sync(self.bundle)
 
-    def test_stale_lock_is_broken_with_clear_behaviour(self):
+    def test_aged_lock_is_never_automatically_removed(self):
+        # RAG-LOCK-DESIGN.md: no expiry, no automatic stale-lock recovery.
+        # A leftover lock of any age blocks maintenance until an
+        # administrator recovers it explicitly.
+        from haai_rag.lockdiag import UNKNOWN, diagnose_lock, perform_lock_release
+
         lock = lock_path(self.bundle)
         lock.write_text(
             json.dumps({"host": "oldhost", "pid": 1, "started": "long ago", "command": "sync"})
         )
         stale = 1000000000
         os.utime(lock, (stale, stale))
+        try:
+            with self.assertRaises(MaintenanceLockError) as ctx:
+                sync(self.bundle)
+            self.assertIn("check-lock", str(ctx.exception))
+            self.assertTrue(lock.exists(), "an aged lock must never be removed automatically")
+            diagnosis = diagnose_lock(self.bundle)
+            self.assertEqual(diagnosis.state, UNKNOWN)
+            report = status(self.bundle)
+            self.assertTrue(report.lock_held)
+            self.assertEqual(report.lock_state, UNKNOWN)
+        finally:
+            # explicit administrator recovery (other-host holder: verified idle)
+            result = perform_lock_release(self.bundle, expected_raw=lock.read_bytes())
+            self.assertEqual(result.outcome, "released")
+        self.assertFalse(lock.exists())
         report = sync(self.bundle)
         self.assertEqual(report.added, ["new_doc.md"])
-        self.assertFalse(lock.exists())
 
     def test_sync_on_uninitialized_or_inconsistent_state(self):
         fresh = Path(tempfile.mkdtemp(prefix="rag03-fresh-")) / "b"

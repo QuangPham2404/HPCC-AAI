@@ -1,33 +1,25 @@
-"""Per-instance maintenance lock (RAG-DESIGN.md §8.2, RAG-03 task O4, RAG-05 O3).
+"""Per-instance bundle lock: atomic acquisition and normal release.
 
-All mutating operations (build/sync/rebuild/adopt) hold an exclusive lock file
-inside the bundle while they run, preventing overlapping maintenance on the
-same instance. RAG-05's MCP server holds the **same** lock file for its whole
-service lifetime with ``kind: "serving"``, so the live service and maintenance
-are mutually exclusive in both directions through one atomic mechanism
-(``O_CREAT|O_EXCL`` — there is no check/acquire race, and concurrent acquire
-attempts cannot overlap). Separate bundles lock separate files, so instances
-are isolated.
+RAG-LOCK-DESIGN.md (19 December 2026) governs this module. Every protected
+operation — the MCP service (`serve`) and the mutating commands
+(`build`/`sync`/`rebuild`/`adopt`) — automatically acquires one exclusive
+per-bundle lock file (``O_CREAT|O_EXCL``: concurrent attempts can never both
+succeed, and there is no check/acquire race) and holds it for the whole
+operation or service lifetime, releasing **only its own lock** (verified
+byte-for-byte) on normal completion, graceful shutdown or handled failure.
 
-The lock is deliberately lockfile-based rather than flock: maintenance and
-serving may run on the login pod or inside Slurm jobs on compute nodes, and
-PID namespaces differ between those hosts. Staleness policy differs by holder
-kind:
+There is deliberately **no expiry and no automatic stale-lock recovery**: the
+existence of a lock blocks conflicting acquisition regardless of its age,
+content, owner or diagnostic state — regardless of whether the holder is
+known alive, provably dead or indeterminate. A leftover lock from a hard
+crash stays in place until an administrator recovers it explicitly with
+``haai-rag release-lock`` (see :mod:`haai_rag.lockdiag` for the read-only
+diagnosis that informs that decision). Prefer temporary unavailability to
+unsafe database access.
 
-- ``maintenance`` holders (and pre-RAG-05 payloads without a ``kind``) keep
-  the original one-hour staleness threshold: maintenance runs are bounded, so
-  an hour-old lock is a leftover from a killed job and is broken with a
-  warning.
-- ``serving`` holders are long-lived by design and are **never evicted because
-  of age**. A serving lock can only be broken when its holder is provably not
-  running any more (same host and the recorded PID no longer exists, or was
-  reused by a different process — see :func:`holder_liveness`). Where
-  liveness cannot be proven (different host, unreadable payload, legacy
-  payload), operations fail closed with manual-recovery instructions.
-
-Manual crash recovery (documented procedure): verify no process is serving the
-bundle (``ps``/job queue on the recorded host), then remove the lock file
-``<bundle>/.haai-maintenance.lock`` by hand.
+Separate bundles lock separate files, so independent RAG instances never
+interact. The lock is a cooperative HAAI mechanism, not a physical restriction
+on arbitrary programs accessing the storage backend.
 """
 
 from __future__ import annotations
@@ -35,7 +27,6 @@ from __future__ import annotations
 import json
 import os
 import socket
-import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,7 +35,6 @@ from typing import Any, Iterator
 from .errors import MaintenanceLockError
 
 LOCK_FILENAME = ".haai-maintenance.lock"
-STALE_AFTER_SECONDS = 3600
 
 MAINTENANCE_KIND = "maintenance"
 SERVING_KIND = "serving"
@@ -54,10 +44,11 @@ def lock_path(bundle_dir: str | Path) -> Path:
     return Path(bundle_dir) / LOCK_FILENAME
 
 
-def _proc_start_ticks(pid: int) -> int | None:
-    """Linux process start time (clock ticks since boot) for liveness checks,
-    or None when it cannot be read. Comparing start times defeats PID reuse:
-    a recycled PID shows a different start time than the recorded holder."""
+def process_start_ticks(pid: int) -> int | None:
+    """Linux process start time (clock ticks since boot), or None when it
+    cannot be read. A (pid, start-time) pair uniquely identifies a process
+    on a host and defeats PID reuse; it is recorded in lock payloads so
+    diagnostics can reliably identify the original owner."""
 
     try:
         data = Path(f"/proc/{pid}/stat").read_bytes()
@@ -69,63 +60,30 @@ def _proc_start_ticks(pid: int) -> int | None:
 
 
 def _self_start_ticks() -> int | None:
-    return _proc_start_ticks(os.getpid())
-
-
-def holder_liveness(holder: dict[str, Any] | None) -> str:
-    """Classify whether a recorded lock holder is still running.
-
-    Returns ``"alive"``, ``"dead"`` or ``"unknown"``. Only ``"dead"`` is ever
-    a basis for breaking a serving lock, and only when the holder was recorded
-    on this host (PID namespaces differ across hosts, so a /proc check against
-    another host's PID would be meaningless).
-    """
-
-    if not isinstance(holder, dict):
-        return "unknown"
-    if holder.get("host") != socket.gethostname():
-        return "unknown"
-    pid = holder.get("pid")
-    if not isinstance(pid, int) or pid <= 0:
-        return "unknown"
-    current = _proc_start_ticks(pid)
-    if current is None:
-        return "dead"
-    recorded = holder.get("process_start")
-    if not isinstance(recorded, int):
-        # PID exists on this host but the payload predates start-time
-        # recording: identity cannot be confirmed.
-        return "unknown"
-    return "alive" if current == recorded else "dead"
+    return process_start_ticks(os.getpid())
 
 
 def read_lock(bundle_dir: str | Path) -> dict[str, Any] | None:
-    """Return the recorded holder of a live lock, or None if not locked.
+    """Best-effort read of the bundle's current lock holder, or None when no
+    lock file exists. Never treats a lock as absent because of age — for the
+    structured diagnostic state (active/stale/unknown) use
+    :func:`haai_rag.lockdiag.diagnose_lock`."""
 
-    Serving locks are always live regardless of age (a long-running service
-    must never be evicted because of age). Maintenance locks older than
-    ``STALE_AFTER_SECONDS`` are treated as stale leftovers and reported as not
-    locking the instance.
-    """
-
-    path = lock_path(bundle_dir)
     try:
-        age = time.time() - path.stat().st_mtime
-    except OSError:
+        payload = json.loads(lock_path(bundle_dir).read_text(encoding="utf-8"))
+    except FileNotFoundError:
         return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
-        payload = {"host": "unknown", "pid": None, "started": None, "command": "?"}
-    if payload.get("kind") != SERVING_KIND and age > STALE_AFTER_SECONDS:
-        return None
-    return payload
+        return {"host": "unknown", "pid": None, "started": None, "command": "?"}
+    return payload if isinstance(payload, dict) else {
+        "host": "unknown", "pid": None, "started": None, "command": "?"
+    }
 
 
 def is_locked(bundle_dir: str | Path) -> bool:
-    """Whether a live lock (maintenance or serving) holds this instance."""
+    """Whether a lock file exists (any owner, any state, any age)."""
 
-    return read_lock(bundle_dir) is not None
+    return lock_path(bundle_dir).exists()
 
 
 def _write_lock(path: Path, command: str, kind: str) -> bytes:
@@ -147,62 +105,83 @@ def _write_lock(path: Path, command: str, kind: str) -> bytes:
     return payload
 
 
-def _read_holder(path: Path) -> tuple[dict[str, Any] | None, float]:
-    """Best-effort read of the current lock file: (holder, age)."""
+def _read_holder(path: Path) -> dict[str, Any] | None:
+    """Best-effort read of the current lock holder for conflict messages."""
 
-    try:
-        age = time.time() - path.stat().st_mtime
-    except OSError:
-        return None, 0.0
-    try:
-        return json.loads(path.read_text(encoding="utf-8")), age
-    except (OSError, json.JSONDecodeError):
-        return {"host": "unknown", "pid": None, "started": None, "command": "?"}, age
+    holder = read_lock(path.parent)
+    if holder is None:
+        return None
+    if "kind" not in holder and "command" not in holder:
+        return {"host": "unknown", "pid": None, "started": None, "command": "?",
+                "note": "unreadable payload"}
+    return holder
 
 
-def _manual_recovery_hint(path: Path) -> str:
+def _guidance(path: Path) -> str:
     return (
-        f"if you have verified that no process is serving or maintaining this "
-        f"bundle, recover manually by removing the lock file: rm {path}"
+        f"diagnose the lock with 'haai-rag check-lock --bundle {path.parent}' "
+        f"and, only if the owner is confirmed gone, recover explicitly with "
+        f"'haai-rag release-lock --bundle {path.parent}'"
     )
 
 
-def _conflict_message(
-    path: Path, holder: dict[str, Any] | None, kind: str
-) -> str:
-    holder_desc = holder if isinstance(holder, dict) else {}
+def _conflict_error(path: Path, holder: dict[str, Any] | None, kind: str) -> MaintenanceLockError:
+    holder = holder or {}
     bundle = path.parent
-    other_kind = holder_desc.get("kind") or MAINTENANCE_KIND
+    other_kind = holder.get("kind") or MAINTENANCE_KIND
     recorded = (
-        f"kind={other_kind}, host={holder_desc.get('host')}, "
-        f"pid={holder_desc.get('pid')}, started={holder_desc.get('started')}, "
-        f"command={holder_desc.get('command')}"
+        f"kind={other_kind}, host={holder.get('host')}, pid={holder.get('pid')}, "
+        f"started={holder.get('started')}, command={holder.get('command')}"
     )
     if other_kind == SERVING_KIND and kind == MAINTENANCE_KIND:
-        action = (
-            f"the live MCP service holds this instance — stop it first "
-            f"(Ctrl-C or SIGTERM on the 'haai-rag serve' process)"
+        lead = (
+            f"the live MCP service holds this instance (or a leftover lock "
+            f"from a crashed service does) — stop the service first; if it "
+            f"crashed, {_guidance(path)}"
         )
     elif other_kind == SERVING_KIND and kind == SERVING_KIND:
-        action = (
-            f"another MCP service already serves {bundle} — stop it first "
-            f"(Ctrl-C or SIGTERM) before starting a new one"
+        lead = (
+            f"another MCP service already serves {bundle} (or a leftover lock "
+            f"claims it) — stop the running service first; if it crashed, "
+            f"{_guidance(path)}"
         )
     elif kind == SERVING_KIND:
-        action = (
-            f"maintenance is in progress on {bundle} — wait for it to "
-            f"finish, then start the service again"
+        lead = (
+            f"maintenance is in progress on {bundle} (or a leftover lock "
+            f"blocks it) — wait for it to finish; if it crashed, "
+            f"{_guidance(path)}"
         )
     else:
-        return (
-            f"maintenance already in progress on {bundle} "
-            f"(lock {path}, holder: {holder}); if no maintenance is "
-            f"actually running, remove the stale lock file manually"
+        lead = (
+            f"maintenance already in progress on {bundle} (lock {path}, "
+            f"holder: {recorded}); if this is a leftover from a crashed "
+            f"operation, {_guidance(path)}"
         )
-    return (
+    return MaintenanceLockError(
         f"cannot acquire the bundle lock {path} for {kind} (holder: {recorded}); "
-        f"{action}; {_manual_recovery_hint(path)}"
+        f"{lead}"
     )
+
+
+def _acquire(path: Path, command: str, kind: str) -> bytes:
+    """Atomically create the lock file; raise with actionable guidance when
+    any lock exists (regardless of age, content or owner state)."""
+
+    try:
+        return _write_lock(path, command, kind)
+    except FileExistsError:
+        holder = _read_holder(path)
+        raise _conflict_error(path, holder, kind) from None
+
+
+def _release(path: Path, payload: bytes) -> None:
+    """Remove the lock only if it is still ours (never another holder's)."""
+
+    try:
+        if path.read_bytes() == payload:
+            path.unlink()
+    except OSError:
+        pass
 
 
 @contextmanager
@@ -210,52 +189,23 @@ def maintenance_lock(
     bundle_dir: str | Path,
     *,
     command: str = "maintenance",
-    stale_after: float = STALE_AFTER_SECONDS,
 ) -> Iterator[dict[str, Any]]:
-    """Acquire the bundle's maintenance lock for the duration of the block.
+    """Acquire the bundle's lock for one mutating operation.
 
-    Raises MaintenanceLockError (a HaaiRagError) if a fresh maintenance lock
-    from another operation holds the instance, or if the live MCP service
-    holds it (serving locks are never broken because of age). Stale
-    maintenance locks (older than ``stale_after``, e.g. left by a killed job)
-    are broken with a recorded warning. A serving lock whose holder is
-    provably dead (same host, recorded PID gone or reused) is likewise broken
-    with a warning; otherwise serving holders fail closed.
+    Atomic (``O_CREAT|O_EXCL``); refuses with actionable guidance when any
+    lock exists — no expiry, no automatic stale-lock breaking, no
+    liveness-based takeover. Released automatically on completion or handled
+    failure, removing only this operation's own lock.
     """
 
-    bundle = Path(bundle_dir)
-    path = lock_path(bundle)
-    broken_stale = False
-    payload: bytes | None = None
-    for _attempt in range(2):
-        try:
-            payload = _write_lock(path, command, MAINTENANCE_KIND)
-            break
-        except FileExistsError:
-            holder, age = _read_holder(path)
-            if holder is None:
-                continue
-            holder_kind = holder.get("kind") or MAINTENANCE_KIND
-            if holder_kind == SERVING_KIND:
-                liveness = holder_liveness(holder)
-                if liveness == "dead":
-                    _break(path, holder)
-                    broken_stale = True
-                    continue
-                raise MaintenanceLockError(_conflict_message(path, holder, "maintenance")) from None
-            if age <= stale_after:
-                raise MaintenanceLockError(_conflict_message(path, holder, "maintenance")) from None
-            _break(path, holder)
-            broken_stale = True
-    if payload is None:  # pragma: no cover - second attempt exhausted
-        raise MaintenanceLockError(f"could not acquire maintenance lock {path}")
+    path = lock_path(bundle_dir)
+    payload = _acquire(path, command, MAINTENANCE_KIND)
     try:
         yield {
             "host": socket.gethostname(),
             "pid": os.getpid(),
             "command": command,
             "kind": MAINTENANCE_KIND,
-            "broke_stale_lock": broken_stale,
         }
     finally:
         _release(path, payload)
@@ -267,71 +217,24 @@ def serving_lock(
     *,
     command: str = "serve",
 ) -> Iterator[dict[str, Any]]:
-    """Acquire the bundle lock as the live MCP service (RAG-05 O3).
+    """Acquire the bundle's lock as the live MCP service (RAG-05).
 
-    The lock is acquired atomically (``O_CREAT|O_EXCL``), eliminating the
-    check/acquire race, and held for the whole service lifetime: concurrent
-    same-bundle serving and every mutating command (build/sync/rebuild/adopt)
-    are refused while it is held, in both directions. Serving locks are never
-    broken because of age; only a provably-dead holder (same host, PID gone or
-    reused) or a stale maintenance leftover (older than one hour) is broken,
-    with a warning. The lock is released on normal exit, on failure and on
-    startup errors; a hard crash (SIGKILL, host loss) leaves the lock in place
-    for manual or provably-dead recovery.
+    Held for the whole service lifetime; concurrent same-bundle serving and
+    every mutating command are refused while it exists (both directions, one
+    atomic mechanism). Released on graceful stop and on handled
+    startup/runtime failures; a hard crash deliberately leaves the lock in
+    place for explicit administrator recovery — nothing here ever removes a
+    lock automatically.
     """
 
-    bundle = Path(bundle_dir)
-    path = lock_path(bundle)
-    broken_stale = False
-    payload: bytes | None = None
-    for _attempt in range(2):
-        try:
-            payload = _write_lock(path, command, SERVING_KIND)
-            break
-        except FileExistsError:
-            holder, age = _read_holder(path)
-            if holder is None:
-                continue
-            holder_kind = holder.get("kind") or MAINTENANCE_KIND
-            if holder_kind == SERVING_KIND:
-                if holder_liveness(holder) == "dead":
-                    _break(path, holder)
-                    broken_stale = True
-                    continue
-                raise MaintenanceLockError(_conflict_message(path, holder, "serving")) from None
-            if age > STALE_AFTER_SECONDS:
-                _break(path, holder)
-                broken_stale = True
-                continue
-            raise MaintenanceLockError(_conflict_message(path, holder, "serving")) from None
-    if payload is None:  # pragma: no cover - second attempt exhausted
-        raise MaintenanceLockError(f"could not acquire serving lock {path}")
+    path = lock_path(bundle_dir)
+    payload = _acquire(path, command, SERVING_KIND)
     try:
         yield {
             "host": socket.gethostname(),
             "pid": os.getpid(),
             "command": command,
             "kind": SERVING_KIND,
-            "broke_stale_lock": broken_stale,
         }
     finally:
         _release(path, payload)
-
-
-def _break(path: Path, holder: dict[str, Any] | None) -> None:
-    try:
-        path.unlink()
-    except OSError as exc:
-        raise MaintenanceLockError(
-            f"cannot break stale maintenance lock {path}: {exc}"
-        ) from exc
-
-
-def _release(path: Path, payload: bytes) -> None:
-    """Remove the lock only if it is still ours (never another holder's)."""
-
-    try:
-        if path.read_bytes() == payload:
-            path.unlink()
-    except OSError:
-        pass
