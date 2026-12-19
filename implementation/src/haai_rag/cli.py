@@ -266,6 +266,13 @@ def _print_check_lock(config, diagnosis) -> None:
         print(f"  command    : {diagnosis.command}")
         print(f"  host       : {diagnosis.host}")
         print(f"  pid        : {diagnosis.pid}")
+        if diagnosis.pid_ns is None or diagnosis.boot_id is None:
+            print("  namespace  : not recorded (cannot attribute the PID to this namespace)")
+        else:
+            print(
+                f"  namespace  : pid-ns {diagnosis.pid_ns}, boot "
+                f"{diagnosis.boot_id[:8]}…"
+            )
         print(f"  started    : {diagnosis.started}")
         if diagnosis.process_start is None:
             print("  identity   : not recorded (cannot verify the original process)")
@@ -309,20 +316,23 @@ def _handle_check_lock(args) -> int:
     return 0
 
 def _handle_release_lock(args) -> int:
-
     from .config import load_config
     from .lockdiag import (
         ACTIVE,
         STALE,
         UNLOCKED,
-        diagnose_lock,
         perform_lock_release,
+        read_lock_snapshot,
     )
-    from .locks import lock_path
 
     config = load_config(args.bundle)
-    path = lock_path(config.bundle_dir)
-    diagnosis = diagnose_lock(config.bundle_dir)
+
+    # One immutable snapshot: the diagnosis displayed to the administrator
+    # and the exact bytes any confirmed recovery will be checked against are
+    # read together, before any confirmation is requested. A lock that
+    # changes while the confirmation is pending no longer matches these
+    # bytes and the recovery is refused.
+    raw, diagnosis = read_lock_snapshot(config.bundle_dir)
 
     if diagnosis.state == UNLOCKED:
         print(
@@ -377,8 +387,11 @@ def _handle_release_lock(args) -> int:
             )
             return 1
 
-    expected_raw = path.read_bytes()
-    result = perform_lock_release(config.bundle_dir, expected_raw=expected_raw)
+    result = perform_lock_release(
+        config.bundle_dir,
+        expected_raw=raw,
+        authorized_state=diagnosis.state,
+    )
     if result.outcome == "refused":
         print(f"{result.detail}", file=sys.stderr)
         return 1

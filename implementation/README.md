@@ -205,16 +205,18 @@ haai-rag release-lock --bundle ./my-cluster-rag        # explicit recovery (asks
 haai-rag status --bundle ./my-cluster-rag              # includes the same lock diagnosis
 ```
 
-`check-lock`/`status` report one of four states, computed from the recorded owner metadata (kind, command, host, PID, process-start identity, acquisition time — age is context only, never evidence of death):
+`check-lock`/`status` report one of four states, computed from the recorded owner metadata (kind, command, host, PID, **PID-namespace identity, boot identity**, process-start identity, acquisition time — age is context only, never evidence of death). Hostnames alone are insufficient: a recreated login pod or another container shares the hostname while having a distinct PID namespace, and a rebooted node recycles PIDs and namespace inode numbers — so liveness conclusions require a full identity match, and everything else fails closed:
 
 | State | Meaning | Recovery |
 | --- | --- | --- |
 | `unlocked` | no lock present | nothing to do (not proof of readiness) |
-| `active` | owner confirmed running (same host, PID + process-start identity match; PID reuse is distinguished) | never remove — stop the owner and let it release its own lock |
-| `stale` | owner confirmed gone (same host, recorded PID absent or reused by a different process) | `release-lock` after confirmation |
-| `unknown` | identity/liveness not verifiable from this host (cross-host lock, legacy/malformed payload, permission failure) | verify idleness on the recorded host (or via the job system), then `release-lock --i-have-verified-idle` |
+| `active` | owner confirmed running (same host **and** PID namespace and boot identity; recorded PID exists with matching process-start identity — PID reuse is distinguished) | never remove — stop the owner and let it release its own lock |
+| `stale` | owner confirmed gone (same host, PID namespace and boot identity; recorded PID absent or reused by a different process) | `release-lock` after confirmation |
+| `unknown` | identity/liveness not verifiable from here (different host; same hostname but different PID namespace — e.g. a recreated pod — or changed boot identity; legacy payloads predating identity recording; malformed payload; permission failure) | verify idleness on the recorded host (or via the job system), then `release-lock --i-have-verified-idle` |
 
-`release-lock` is the only sanctioned removal path for a lock its owner did not release. It prints the diagnosis, requires explicit confirmation (`--yes` or interactive; `--i-have-verified-idle` additionally for `unknown`), then — under a release-coordination file that serializes competing recoveries — re-diagnoses the lock and removes it only if the owner is not demonstrably active and the lock bytes are identical to the ones the administrator confirmed. A newly acquired lock therefore can never be removed by a stale diagnosis; the database, documents, manifest and configuration are never touched, and the command finishes with a read-only knowledge-state validation plus the recommended next step (`status`/`rebuild`/`build`) before the service is restarted. A verified active owner has no bypass.
+A recorded PID being absent from a *different* process namespace never makes a lock `stale` — that is exactly the `unknown` case.
+
+`release-lock` is the only sanctioned removal path for a lock its owner did not release. It takes one immutable snapshot (diagnosis + exact lock bytes) **before** asking for confirmation, so the administrator always confirms precisely what was displayed. After confirmation (`--yes` or interactive; `--i-have-verified-idle` additionally for `unknown`), and under a release-coordination file that serializes competing recoveries, it takes a fresh snapshot and removes the lock only if all of the following hold: the owner is not demonstrably active; the diagnostic state still matches the confirmed one (a release authorized for a `stale` lock is refused if the same lock now diagnoses as `unknown` — renewed verification required; the reverse, stronger-verified direction is allowed); and the lock bytes are byte-identical to the confirmed snapshot, so a lock replaced or newly acquired while the confirmation was pending can never be removed. The database, documents, manifest and configuration are never touched, and the command finishes with a read-only knowledge-state validation plus the recommended next step (`status`/`rebuild`/`build`) before the service is restarted. A verified active owner has no bypass.
 
 #### Typical maintenance workflow
 

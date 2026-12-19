@@ -44,11 +44,36 @@ def lock_path(bundle_dir: str | Path) -> Path:
     return Path(bundle_dir) / LOCK_FILENAME
 
 
+def current_pid_ns() -> int | None:
+    """Inode number of this process's PID namespace (``/proc/self/ns/pid``),
+    or None when unavailable. Lock payloads record it so diagnostics can
+    prove that a recorded PID refers to *this* process namespace: hostnames
+    alone are insufficient because containers and pod incarnations share a
+    hostname while having distinct PID namespaces."""
+
+    try:
+        return os.stat("/proc/self/ns/pid").st_ino
+    except OSError:
+        return None
+
+
+def current_boot_id() -> str | None:
+    """Kernel boot identity (``/proc/sys/kernel/random/boot_id``), or None
+    when unavailable. Recorded alongside the PID namespace so a host reboot
+    (which recycles PIDs and namespace inode numbers) can never make an old
+    lock's identity look verifiable again."""
+
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip()
+    except OSError:
+        return None
+
+
 def process_start_ticks(pid: int) -> int | None:
     """Linux process start time (clock ticks since boot), or None when it
     cannot be read. A (pid, start-time) pair uniquely identifies a process
-    on a host and defeats PID reuse; it is recorded in lock payloads so
-    diagnostics can reliably identify the original owner."""
+    within one PID namespace/boot and defeats PID reuse; it is recorded in
+    lock payloads so diagnostics can reliably identify the original owner."""
 
     try:
         data = Path(f"/proc/{pid}/stat").read_bytes()
@@ -92,6 +117,8 @@ def _write_lock(path: Path, command: str, kind: str) -> bytes:
             "kind": kind,
             "host": socket.gethostname(),
             "pid": os.getpid(),
+            "pid_ns": current_pid_ns(),
+            "boot_id": current_boot_id(),
             "process_start": _self_start_ticks(),
             "started": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "command": command,

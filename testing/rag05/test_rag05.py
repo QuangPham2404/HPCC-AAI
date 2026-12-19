@@ -161,8 +161,12 @@ def mcp_call(url: str, fn) -> object:
 
 
 def lock_payload(kind: str = SERVING_KIND, host: str | None = None,
-                 pid: int = 9999999, process_start: int = 1) -> dict:
-    return {
+                 pid: int = 9999999, process_start: int = 1,
+                 pid_ns: int | None = None, boot_id: str | None = None,
+                 include_identity: bool = True) -> dict:
+    from haai_rag.locks import current_boot_id, current_pid_ns
+
+    payload = {
         "kind": kind,
         "host": host if host is not None else socket.gethostname(),
         "pid": pid,
@@ -170,6 +174,10 @@ def lock_payload(kind: str = SERVING_KIND, host: str | None = None,
         "started": "2026-12-18T00:00:00+00:00",
         "command": "serve" if kind == SERVING_KIND else "sync",
     }
+    if include_identity:
+        payload["pid_ns"] = pid_ns if pid_ns is not None else current_pid_ns()
+        payload["boot_id"] = boot_id if boot_id is not None else current_boot_id()
+    return payload
 
 
 def age_lock_file(path: Path, seconds: float) -> None:
@@ -303,7 +311,9 @@ class LockCoordinationTests(unittest.TestCase):
             self.assertTrue(lock.exists(), "a stale lock must never be removed automatically")
         finally:
             result = perform_lock_release(
-                self.bundle, expected_raw=lock.read_bytes()
+                self.bundle,
+                expected_raw=lock.read_bytes(),
+                authorized_state=STALE,
             )
             self.assertEqual(result.outcome, "released")
         self.assertFalse(lock.exists())
@@ -346,7 +356,11 @@ class LockCoordinationTests(unittest.TestCase):
             self.assertTrue(lock.exists())
             self.assertEqual(diagnose_lock(self.bundle).state, UNKNOWN)
         finally:
-            result = perform_lock_release(self.bundle, expected_raw=lock.read_bytes())
+            result = perform_lock_release(
+                self.bundle,
+                expected_raw=lock.read_bytes(),
+                authorized_state=UNKNOWN,
+            )
             self.assertEqual(result.outcome, "released")
         self.assertFalse(lock.exists())
 
@@ -719,7 +733,11 @@ class ServiceLifecycleTests(unittest.TestCase):
         # ...the diagnosis identifies it as stale (same host, dead PID)...
         self.assertEqual(diagnose_lock(bundle).state, STALE)
         # ...and explicit administrator recovery unblocks maintenance.
-        result = perform_lock_release(bundle, expected_raw=lock_path(bundle).read_bytes())
+        result = perform_lock_release(
+            bundle,
+            expected_raw=lock_path(bundle).read_bytes(),
+            authorized_state=STALE,
+        )
         self.assertEqual(result.outcome, "released")
         report = sync(bundle)
         self.assertEqual((report.added, report.modified, report.deleted), ([], [], []))

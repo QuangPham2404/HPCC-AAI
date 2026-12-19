@@ -418,7 +418,11 @@ class FailurePreservationTests(unittest.TestCase):
             self.assertEqual(report.lock_state, UNKNOWN)
         finally:
             # explicit administrator recovery (other-host holder: verified idle)
-            result = perform_lock_release(self.bundle, expected_raw=lock.read_bytes())
+            result = perform_lock_release(
+                self.bundle,
+                expected_raw=lock.read_bytes(),
+                authorized_state=UNKNOWN,
+            )
             self.assertEqual(result.outcome, "released")
         self.assertFalse(lock.exists())
         report = sync(self.bundle)

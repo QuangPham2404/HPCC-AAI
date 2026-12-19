@@ -39,6 +39,8 @@ from haai_rag.lockdiag import (
     perform_lock_release,
 )
 from haai_rag.locks import (
+    current_boot_id,
+    current_pid_ns,
     lock_path,
     maintenance_lock,
     process_start_ticks,
@@ -71,7 +73,9 @@ def run_cli(*args: str, stdin: str | None = None, timeout: float = 300.0):
 
 def lock_payload(kind: str = SERVING_KIND, host: str | None = None,
                  pid: int | None = None, process_start=None,
-                 command: str = "serve", extra: dict | None = None) -> dict:
+                 command: str = "serve", extra: dict | None = None,
+                 pid_ns: int | None = None, boot_id: str | None = None,
+                 include_identity: bool = True) -> dict:
     payload = {
         "kind": kind,
         "host": host if host is not None else HOSTNAME,
@@ -80,6 +84,9 @@ def lock_payload(kind: str = SERVING_KIND, host: str | None = None,
         "started": "2026-12-19T00:00:00+00:00",
         "command": command,
     }
+    if include_identity:
+        payload["pid_ns"] = pid_ns if pid_ns is not None else current_pid_ns()
+        payload["boot_id"] = boot_id if boot_id is not None else current_boot_id()
     if extra:
         payload.update(extra)
     return payload
@@ -159,11 +166,26 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("i-have-verified-idle", diagnosis.recommended_action)
 
     def test_unknown_legacy_payload_with_live_pid(self):
-        # Pre-RAG-05 payload: no kind, no process-start; a live PID on this
-        # host cannot be attributed to the original owner.
+        # Pre-RAG-05 payload: no kind, no namespace/boot identity, no
+        # process-start; a live PID here cannot be attributed to the
+        # original owner.
         write_lock(
             self.bundle,
-            lock_payload(host=HOSTNAME, process_start=None, extra={"kind": None}),
+            lock_payload(
+                host=HOSTNAME,
+                process_start=None,
+                include_identity=False,
+                extra={"kind": None},
+            ),
+        )
+        self.assertEqual(diagnose_lock(self.bundle).state, UNKNOWN)
+
+    def test_unknown_payload_without_process_start_identity(self):
+        # Modern payload (namespace identity recorded) whose PID is live but
+        # carries no process-start identity: PID reuse cannot be excluded.
+        write_lock(
+            self.bundle,
+            lock_payload(host=HOSTNAME, process_start=None),
         )
         self.assertEqual(diagnose_lock(self.bundle).state, UNKNOWN)
 
@@ -360,7 +382,7 @@ class ReleaseLockTests(unittest.TestCase):
         # The lock is replaced after diagnosis (a new owner may have
         # acquired it): the release against the old bytes must be refused.
         write_lock(self.bundle, lock_payload(kind=MAINTENANCE_KIND, pid=1234, command="sync"))
-        result = perform_lock_release(self.bundle, expected_raw=raw)
+        result = perform_lock_release(self.bundle, expected_raw=raw, authorized_state=STALE)
         self.assertEqual(result.outcome, REFUSED)
         self.assertIn("changed", result.detail)
         self.assertTrue(lock_path(self.bundle).exists())
@@ -370,11 +392,11 @@ class ReleaseLockTests(unittest.TestCase):
         # recovery, a new owner acquires the lock; replaying the old release
         # (stale expected bytes) must refuse instead of removing it.
         raw = write_lock(self.bundle, lock_payload(kind=SERVING_KIND, pid=9999999))
-        first = perform_lock_release(self.bundle, expected_raw=raw)
+        first = perform_lock_release(self.bundle, expected_raw=raw, authorized_state=STALE)
         self.assertEqual(first.outcome, RELEASED)
 
         with maintenance_lock(self.bundle, command="sync"):
-            replay = perform_lock_release(self.bundle, expected_raw=raw)
+            replay = perform_lock_release(self.bundle, expected_raw=raw, authorized_state=STALE)
             self.assertEqual(replay.outcome, REFUSED, replay.detail)
             self.assertTrue(lock_path(self.bundle).exists())
         self.assertFalse(lock_path(self.bundle).exists())
@@ -386,7 +408,11 @@ class ReleaseLockTests(unittest.TestCase):
 
         def attempt():
             barrier.wait()
-            outcomes.append(perform_lock_release(self.bundle, expected_raw=raw).outcome)
+            outcomes.append(
+                perform_lock_release(
+                    self.bundle, expected_raw=raw, authorized_state=STALE
+                ).outcome
+            )
 
         threads = [threading.Thread(target=attempt) for _ in range(2)]
         for thread in threads:
@@ -401,9 +427,9 @@ class ReleaseLockTests(unittest.TestCase):
 
     def test_release_after_concurrent_removal_reports_already_released(self):
         raw = write_lock(self.bundle, lock_payload(kind=SERVING_KIND, pid=9999999))
-        first = perform_lock_release(self.bundle, expected_raw=raw)
+        first = perform_lock_release(self.bundle, expected_raw=raw, authorized_state=STALE)
         self.assertEqual(first.outcome, RELEASED)
-        second = perform_lock_release(self.bundle, expected_raw=raw)
+        second = perform_lock_release(self.bundle, expected_raw=raw, authorized_state=STALE)
         self.assertEqual(second.outcome, ALREADY_RELEASED)
 
     def test_release_active_lock_refused_even_with_all_flags(self):
