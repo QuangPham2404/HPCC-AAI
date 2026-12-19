@@ -1,0 +1,100 @@
+RAG-05 lock-management follow-up — PRACE verification (2026-12-19)
+===================================================================
+
+Tested implementation commit (state stamp on the cluster, verified before
+testing): f880d11aae25ecc33758f704b12ad30e5ad22d03 (pushed to GitHub main)
+
+=== 1. Regression job 3141 (compute node, all suites) ===
+
+sacct: COMPLETED 0:0, 13 min 56 s, cpu partition, 4 CPUs / 8 GiB,
+2026-12-19T08:47:02 -> 09:00:58 UTC, MaxRSS ~935 MiB.
+
+  === state stamp ===
+  f880d11aae25ecc33758f704b12ad30e5ad22d03
+  === host: hpc-lab-lenovo ===
+  RAG-05 suite (incl. live MCP server/client protocol tests): 67/67 OK
+    (36 RAG-05 tests + 31 lock-management follow-up tests:
+    diagnostics, never-removal, release-lock refusals/recovery,
+    concurrency, live service, independent instances, reporting)
+  RAG-04 regression suite: 21/21 OK
+  RAG-03 regression suite: 37/37 OK (incl. the updated fail-closed
+    aged-lock test — no automatic stale-lock recovery)
+  RAG-02 regression suite: 38/38 OK
+  === suite exit status: 0 ===
+
+Full output: prace-rag05-lock-followup-job-3141.txt (onnxruntime
+pthread_setaffinity warnings therein are the known cosmetic Slurm-cgroup
+noise documented since RAG-03).
+
+=== 2. Cross-host stale-lock scenario (real distinct hosts) ===
+
+A bounded debug job on the compute node (hpc-lab-lenovo) built the
+synthetic alpha bundle, started `haai-rag serve` and the job step was
+force-terminated, leaving the serving lock behind:
+
+  {"kind": "serving", "host": "hpc-lab-lenovo", "pid": 14359,
+   "process_start": 7918288, "started": "2026-12-19T08:47:21+00:00",
+   "command": "serve"}
+
+From the login pod (different host, different PID namespace):
+
+  $ haai-rag check-lock --bundle scratch/crosshost
+    state      : unknown
+    detail     : the lock was acquired on host 'hpc-lab-lenovo'; owner
+                 liveness cannot be verified from 'slurm-login-…'
+                 (PID namespaces differ between hosts)
+    next action: … verify on the recorded host (or via the job system) …
+                 then recover with 'haai-rag release-lock …
+                 --i-have-verified-idle'
+
+Administrator verification on the recorded host (short srun on the same
+compute node): `ps -p 14359` -> "PID 14359 not running on
+hpc-lab-lenovo" (the only remaining serve processes on the node belonged
+to the unrelated regression job 3141, on different bundles).
+
+  $ haai-rag release-lock --bundle scratch/crosshost --yes --i-have-verified-idle
+    removed the unknown lock … (owner: kind=serving, host=hpc-lab-lenovo,
+    pid=14359 …); the database, documents, manifest and configuration
+    were not touched
+    knowledge state: initialized, 3 document(s), 6 chunk(s),
+    consistency=ok, compatibility=ok
+  $ haai-rag check-lock --bundle scratch/crosshost
+    state      : unlocked
+
+This demonstrates the design's host/namespace conservatism on real PRACE
+hosts: the login pod never claims to know a compute-node owner's fate
+(unknown, fail closed); recovery happens only after the administrator's
+explicit verification and confirmation.
+
+=== 3. Login-pod live service after recovery (bounded smoke) ===
+
+  $ haai-rag serve --bundle scratch/crosshost --port 8033   (login pod)
+    lock      : acquired (exclusive serving lock, held for the service
+                lifetime)
+    endpoint  : http://127.0.0.1:8033/mcp  (Streamable HTTP)
+
+From the local workstation through `ssh -N -L 8033:127.0.0.1:8033`:
+
+  mcp_smoke_client.py --url http://127.0.0.1:8033/mcp \
+      --query "maximum walltime on AlphaGrid"
+    [PASS] initialize — server=haai-rag:alpha
+    [PASS] tool discovery advertises exactly retrieve_docs
+    [PASS] tool schema accepts only 'query'
+    [PASS] retrieve_docs call (3 structured results)
+    [PASS] structured result contract / result fields
+    [PASS] empty query / wrong-typed argument / extra argument rejected
+    [PASS] attempted admin tool call rejected
+    ALL SMOKE CHECKS PASSED
+
+While live (same host): `check-lock` reported state active (owner PID =
+server PID, identity verified), and `sync` was refused with the full
+administrator guidance ("the live MCP service holds this instance …
+diagnose with 'haai-rag check-lock' … recover explicitly with
+'haai-rag release-lock'") — maintenance exclusion on the login pod.
+
+Graceful stop: `kill -TERM <pid>` -> "service stopped; serving lock
+released", process exit 0, lock file gone (check-lock: unlocked).
+
+Cleanup: SSH forward closed; scratch bundle and server logs removed; no
+haai processes remain on the login pod; ~/haai-rag05-test retains only
+the synced snapshot, state stamp and job output.

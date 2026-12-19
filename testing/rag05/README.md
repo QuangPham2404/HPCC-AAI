@@ -44,6 +44,28 @@ Endpoint, host and port come from the bundle's `config.yaml` `service` section
 (defaults: `127.0.0.1:8000/mcp`). Applying configuration changes requires an
 explicit restart; retrieval- and service-only changes never trigger reindexing.
 
+### Lock diagnostics and crash recovery (RAG-LOCK-DESIGN.md)
+
+Locks are acquired/released automatically by `serve` and all maintenance
+commands; there is no expiry and no automatic stale-lock recovery. After a
+hard crash (SIGKILL, host loss, interrupted job, login-pod recreation) a
+leftover lock blocks all conflicting operations until explicit recovery:
+
+```bash
+haai-rag check-lock --bundle /path/to/bundle            # unlocked/active/stale/unknown + owner info
+haai-rag check-lock --bundle /path/to/bundle --json     # structured (dashboard-ready)
+# stale (owner confirmed gone): 
+haai-rag release-lock --bundle /path/to/bundle --yes
+# unknown (owner recorded on another host — verify idleness there / via the job system first):
+haai-rag release-lock --bundle /path/to/bundle --yes --i-have-verified-idle
+haai-rag status --bundle /path/to/bundle                # validate state before restarting
+```
+
+`release-lock` never removes a verified active owner's lock, refuses when the
+lock changed since diagnosis, serializes competing recoveries and leaves the
+database/documents/manifest/config untouched. See
+[implementation/README.md](../../implementation/README.md) for the full policy.
+
 ### Smoke-check any live endpoint (independent client)
 
 ```bash

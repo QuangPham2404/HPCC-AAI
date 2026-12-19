@@ -104,7 +104,7 @@ Issues found and fixed during verification:
 
 ### Remaining work, limitations and blockers
 
-- None blocking RAG-05. Known limitations (documented, accepted for the PoC): no application-level authentication (design D4.3 — loopback binding + SSH forward is the supported exposure path; non-loopback binds print an explicit warning); serving-lock crash recovery on a *different* host is manual by design (fail closed; `rm <bundle>/.haai-maintenance.lock` after verifying no process serves — provably-dead same-host holders auto-recover); the mcp 1.30.0 SDK logs a cosmetic `ClosedResourceError` "standalone SSE writer" stack when a client disconnects without a clean DELETE (responses and shutdown unaffected); login-pod process persistence is inherently limited (pod recreation) — the smoke test is bounded by design and no persistent service is authorized; onnxruntime affinity warnings under 2-CPU Slurm cgroups remain cosmetic (RAG-03 note) but inflate server log volume on such nodes.
+- None blocking RAG-05. Known limitations (documented, accepted for the PoC): no application-level authentication (design D4.3 — loopback binding + SSH forward is the supported exposure path; non-loopback binds print an explicit warning); serving-lock crash recovery on a *different* host is manual by design (fail closed) — **superseded by the lock-management follow-up in Section 3: no automatic recovery of any kind; recovery is exclusively `haai-rag release-lock`**; the mcp 1.30.0 SDK logs a cosmetic `ClosedResourceError` "standalone SSE writer" stack when a client disconnects without a clean DELETE (responses and shutdown unaffected); login-pod process persistence is inherently limited (pod recreation) — the smoke test is bounded by design and no persistent service is authorized; onnxruntime affinity warnings under 2-CPU Slurm cgroups remain cosmetic (RAG-03 note) but inflate server log volume on such nodes.
 - RAG-06 (agent-mediated demonstration and final design AC6 acceptance) is out of scope and not started.
 
 ### Handover
@@ -112,5 +112,57 @@ Issues found and fixed during verification:
 - Tested implementation: `a287297` (= `a502228` + `5ec0835` + `e263101` + job-profile change), pushed to GitHub `main`; PRACE state stamp matches; evidence under `testing/rag05/evidence/`.
 - Next action: project-lead review of RAG-05; then RAG-06 assignment (OpenCode agent demonstration against a served instance — the registration syntax and smoke procedures in `testing/rag05/README.md` are the starting point; the LUMI-style remote topology is now demonstrated end-to-end).
 - Environment notes: `mcp>=1,<2` pin held at 1.30.0 (FastMCP API used: `FastMCP(host=, port=, streamable_http_path=)`, `streamable_http_app()`; the strict-arguments helper touches the SDK's internal tool registry — pinned and verified, revisit if the pin is ever raised). Cluster note: whole-fleet outage on 18 Dec (owner decision) delayed job 3139 only.
+
+**Project-lead acceptance:** Pending
+
+---
+
+## 3. Follow-up Report — Lock Management (RAG-LOCK-DESIGN.md)
+
+**Status:** Complete (agent-verified)  
+**Last updated:** 19 December 2026  
+**Tested implementation commit:** `f880d11` (implementation + tests), pushed to GitHub `main`; PRACE state stamp verified identical before testing  
+**Project-lead acceptance:** Pending
+
+### Implementation summary and files changed
+
+Implements the approved lock-management design ([RAG-LOCK-DESIGN.md](../planning/design/RAG-LOCK-DESIGN.md), 19 December 2026) as a surgical change on top of RAG-05 — ingestion, retrieval, storage, maintenance, ownership and MCP functionality unchanged (all pre-existing suites pass unmodified except the two tests that explicitly asserted the now-removed automatic stale-lock recovery).
+
+- `implementation/src/haai_rag/locks.py`: **removed all automatic lock expiration and stale-lock recovery** (the one-hour threshold, the provably-dead auto-break, `holder_liveness`, `STALE_AFTER_SECONDS`, `broke_stale_lock`). Retained: atomic `O_CREAT|O_EXCL` acquisition (no check/acquire race; concurrent attempts can never both succeed), hold for the whole operation/service lifetime, and normal release that removes **only the owner's own lock** (byte-verified payload). Any existing lock — any age, any owner, any diagnostic state, including malformed/legacy payloads — now refuses conflicting acquisition with an actionable message pointing at `check-lock`/`release-lock` instead of manual file removal.
+- `implementation/src/haai_rag/lockdiag.py` (new): the reusable diagnostic and recovery module.
+  - `diagnose_lock(bundle)` — strictly read-only (never mutates the lock, database, manifest or configuration; no embedding/model initialization), returns a structured `LockDiagnosis` (state, holder kind/command/host/pid/process-start/started, age, identity-verified flag, detail, recommended action, `to_dict()` for the future dashboard). States: **unlocked** / **active** (same host, recorded PID exists and process-start identity matches — PID reuse distinguished) / **stale** (same host, recorded PID absent or reused by a different process) / **unknown** (different host or PID namespace, missing/ambiguous metadata, malformed payload, permission failure — fail closed). Age is reported as context only, never as evidence of death.
+  - `perform_lock_release(bundle, expected_raw)` — the explicit administrator recovery behind `release-lock`: a release-coordination file (`O_EXCL`) serializes competing recoveries around the critical section; the lock is re-diagnosed (live owner → refused), the bytes re-read and required byte-identical to the payload the administrator confirmed (a lock acquired after the diagnosis differs in PID/process-start/acquisition time, so a newly acquired lock can never be removed; byte-identical re-acquisition would require the dead original process itself), and only then unlinked. Knowledge state is never touched; a lock appearing immediately after recovery is reported and left in place.
+- `implementation/src/haai_rag/cli.py`: new `check-lock --bundle DIR [--json]` (human and dashboard-ready structured output from the same `diagnose_lock`) and `release-lock --bundle DIR [--yes] [--i-have-verified-idle]` (prints the diagnosis; refuses verified-active owners with no bypass; stale locks need `--yes` or an interactive y/N; unknown locks additionally require the explicit `--i-have-verified-idle` assertion — or typing `release` interactively — that the administrator verified idleness on the recorded host; after a successful removal it runs a read-only knowledge-state validation and prints the recommended next step (`status`/`build`/`rebuild`) before a restart). `status` integrates the same diagnosis (never hides old locks; structured `lock` section in its dict). `build`/`sync`/`rebuild`/`adopt` report `lock: acquired and released normally` on completion.
+- `implementation/src/haai_rag/maintenance.py`: `StatusReport` carries the structured lock diagnosis (`lock_state`, `lock_detail`, `lock_action`, nested `lock` in `to_dict()`; `lock_held`/`lock_info` kept for compatibility).
+- `implementation/src/haai_rag/serve.py`: startup output reports the acquired serving lock; module docstring updated to the new lifecycle.
+- `implementation/README.md`: new "Lock diagnostics and recovery" section (states table, recovery procedure, no-expiry policy), updated CLI table and package layout.
+- Tests: new `testing/rag05/test_rag05_locks.py` (31 tests); updated obsolete automatic-recovery tests in `testing/rag03/test_rag03.py` (`test_aged_lock_is_never_automatically_removed`) and `testing/rag05/test_rag05.py` (stale/dead/aged-lock tests now assert refusal + explicit recovery; hard-crash test uses `release-lock` semantics).
+
+### Verification (commands, outcomes, evidence)
+
+Local (WSL, commit `f880d11`):
+
+- `bash testing/rag05/run_tests.sh` → RAG-05 **67/67 OK** (36 RAG-05 + 31 lock-follow-up: diagnostics for all four states incl. PID-reuse and cross-host conservatism, read-only guarantees (bytes/mtime/inode unchanged, no artifacts), aged/active/stale/unknown/malformed locks never automatically removed and blocking every operation, release-lock confirmation requirements, active-owner refusal even with all flags, changed-lock refusal, stale-diagnosis replay refusal after re-acquisition, concurrent release attempts (exactly one removal), knowledge state untouched by recovery, live service diagnosed active with maintenance exclusion and working retrieval, graceful shutdown → unlocked → restart, per-instance lock independence, maintenance lifecycle reporting, lock tools never on the MCP surface), RAG-04 **21/21**, RAG-03 **37/37** (incl. the rewritten fail-closed aged-lock test), RAG-02 **38/38** — 163/163. Evidence: `evidence/wsl-rag05-lock-followup-suite.txt`.
+
+PRACE (state stamp `f880d11` verified before testing; fresh `~/haai-rag05-test` tree; native environment via `setup-env.sh`):
+
+- **Regression job 3141** (cpu partition, hpc-lab-lenovo, 4 CPUs/8 GiB, COMPLETED 0:0, 13 min 56 s): all suites green on the compute node — RAG-05 67/67, RAG-04 21/21, RAG-03 37/37, RAG-02 38/38 (163/163), including every live MCP protocol test. Evidence: `evidence/prace-rag05-lock-followup-job-3141.txt`.
+- **Cross-host stale-lock scenario on real distinct hosts**: a debug job on the compute node started `serve` and was force-terminated, leaving a lock recorded on the compute node's hostname; from the login pod `check-lock` correctly reported **unknown** (cross-host, PID-namespace note) with `--i-have-verified-idle` guidance; the owner's absence was verified on the recorded host (`ps -p <pid>` via a short srun); `release-lock --yes --i-have-verified-idle` removed exactly that lock, validated the knowledge state read-only and left all data untouched; `check-lock` then reported unlocked.
+- **Login-pod live service after recovery (bounded smoke)**: `serve` on the recovered bundle reported the acquired serving lock; the independent smoke client from WSL via SSH forward passed all ten checks (initialize, discovery exactly `retrieve_docs`, structured retrieval, all negative/administrative boundaries); while live, `check-lock` reported active (owner PID = server PID, identity verified) and `sync` was refused with the full administrator guidance; `kill -TERM` produced a graceful stop with the lock released and exit 0. All processes, tunnels and scratch data cleaned up afterwards.
+
+Evidence: `evidence/prace-rag05-lock-followup-summary.txt`.
+
+Design §7 coverage: atomic acquisition and same-bundle exclusion (serve vs maintenance, both directions) ✓; aged/active/stale/unknown/malformed locks never automatically removed by operations or diagnostics ✓; normal completion, graceful shutdown and handled failure release only the owner's lock; hard crash leaves the lock in place and conflicting operations refuse ✓; diagnostics identify all four states without mutation, PID reuse and host/namespace uncertainty handled conservatively ✓; explicit recovery refuses active owners and changed locks, safe recovery works without touching knowledge state, concurrent recovery/acquisition cannot remove a newly acquired lock ✓; stop → maintain → validate → restart and all rollback/ownership/readiness/MCP protocol regressions pass ✓; CLI human and structured reports consistent; lock inspection and recovery are administrator-side only (MCP surface unchanged: exactly `retrieve_docs`) ✓.
+
+### Remaining work, limitations and blockers
+
+- None blocking this follow-up. Deliberately deferred per the design (not implemented, not started): administrator dashboard, persistent hosting/monitoring, cluster-restart hooks, any form of automatic recovery. Known limitations: an `unknown` cross-host lock cannot be resolved without the administrator's independent verification (by design — fail closed); the release-coordination file is a recovery-procedure artifact that could itself be left behind only by a crash inside the microsecond-scale critical section of `release-lock` (reported with its path; it is not the protected bundle lock); the mcp 1.30.0 cosmetic `ClosedResourceError` on unclean client disconnects and the onnxruntime affinity-warning noise under small Slurm cgroups remain as documented in the RAG-05 report.
+- RAG-06 (agent-mediated demonstration and final design AC6 acceptance) is out of scope and not started.
+
+### Handover
+
+- Tested implementation: `f880d11`, pushed to GitHub `main`; PRACE state stamp matches; evidence under `testing/rag05/evidence/`.
+- Next action: project-lead review of the lock-management follow-up (and RAG-05 overall); then RAG-06 assignment.
+- Environment notes: lock payloads now always record `process_start` (Linux `/proc` start-ticks identity) — payloads written before RAG-05 lack it and diagnose as `unknown` when their PID is live, which is the intended conservative behaviour; the dashboard discussion for RAG-06+ should consume `haai_rag.lockdiag.diagnose_lock` (same logic as the CLI).
 
 **Project-lead acceptance:** Pending
