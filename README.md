@@ -107,6 +107,7 @@ Detailed layouts for `implementation/` and `testing/` are decided at the end of 
 | [IDEA.md](IDEA.md) | **Source of truth for HAAI V2.** Detailed product concept, motivation, architecture, cluster independence, foundation components, initial PoC, design principles, evaluation criteria, engineering references and open decisions. |
 | [PLAN.md](PLAN.md) | **Implementation plan.** Weekly roadmap, investigation tasks, architecture decisions and milestones. |
 | [README.md](README.md) | Concise repository introduction and product overview. |
+| [RAG Administrator Guide](docs/ADMIN-GUIDE.md) | PoC operational handbook: CLI, setup, maintenance, settings, dashboard and recovery. |
 | [planning/investigation/](planning/investigation/) | Reference investigation findings (e.g. [AMD-RAG.md](planning/investigation/AMD-RAG.md) — the AMD HPC Assistant RAG knowledge base). |
 
 Future implementation planning should follow the agreed direction in [IDEA.md](IDEA.md) while resolving the open engineering decisions.
