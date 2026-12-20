@@ -70,12 +70,16 @@ local test.
 #    exact pushed commit stamped in ~/haai-rag06-test/.haai-state and the
 #    native environment (bash implementation/setup-env.sh), model cache warm.
 
-# 1. on PRACE (ssh prace-login), build a synthetic bundle and start the
-#    dashboard detached on loopback with a bounded lifetime:
+# 1. on PRACE (ssh prace-login), copy the fixture to a scratch bundle (never
+#    build/serve the fixture in place — the synced tree must stay pristine
+#    for the regression job), build it and start the dashboard detached on
+#    loopback with a bounded lifetime:
 cd ~/haai-rag06-test
-implementation/.venv/bin/haai-rag build --bundle testing/rag06/fixtures/cluster_alpha
+rm -rf /tmp/haai-rag06-demo-bundle
+cp -r testing/rag06/fixtures/cluster_alpha /tmp/haai-rag06-demo-bundle
+implementation/.venv/bin/haai-rag build --bundle /tmp/haai-rag06-demo-bundle
 setsid nohup implementation/.venv/bin/haai-rag dashboard \
-    --bundle testing/rag06/fixtures/cluster_alpha --port 8500 \
+    --bundle /tmp/haai-rag06-demo-bundle --port 8500 \
     > /tmp/haai-rag06-dashboard.log 2>&1 < /dev/null &
 echo $!   # note the PID for cleanup
 
@@ -86,7 +90,7 @@ python testing/rag06/render_evidence.py \
 
 # 3. cleanup (always, failure included):
 kill <tunnel-pid>
-ssh prace-login 'kill <dashboard-pid>; rm -f /tmp/haai-rag06-dashboard.log'
+ssh prace-login 'pkill -f "[h]aai-rag dashboard"; rm -rf /tmp/haai-rag06-demo-bundle /tmp/haai-rag06-dashboard.log'
 ```
 
 The regression job (all suites on a compute node) is submitted from the

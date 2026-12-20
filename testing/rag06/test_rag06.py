@@ -69,6 +69,20 @@ HOST = "127.0.0.1"
 def copy_fixture(name: str) -> Path:
     target = Path(tempfile.mkdtemp(prefix=f"rag06-{name}-")) / name
     shutil.copytree(FIXTURES / name, target)
+    # Fixtures are committed clean source; strip any generated state that a
+    # previous in-place build/serve on a shared tree may have left behind
+    # (locks are per-bundle and must never travel with a fixture).
+    for generated in [
+        "manifest.json",
+        "chroma_data",
+        ".haai-maintenance.lock",
+        "manifest.json.rebuild-tmp",
+    ]:
+        path = target / generated
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        elif path.exists() or path.is_symlink():
+            path.unlink()
     return target
 
 
