@@ -83,6 +83,10 @@ STAGING_MANIFEST_SUFFIX = ".rebuild-tmp"
 LOCK_POLL_SECONDS = 5.0
 PROBE_INTERVAL_SECONDS = 15.0
 METADATA_POLL_SECONDS = 30.0
+# Failed inventory observations are retried on the metadata-poll cadence:
+# bounded (at most one retry attempt per interval), coalesced with the
+# normal scheduler and no more frequent than the cheapest scheduled check.
+INVENTORY_RETRY_SECONDS = METADATA_POLL_SECONDS
 STARTUP_GRACE_SECONDS = 20.0
 PROBE_HTTP_TIMEOUT_SECONDS = 3.0
 PROBE_TOTAL_TIMEOUT_SECONDS = 6.0
@@ -204,6 +208,7 @@ class DashboardObserver:
         self._last_cycle_wall: float | None = None
         self._probe_owner_signature: tuple[Any, ...] | None = None
         self._failures: deque[dict[str, Any]] = deque(maxlen=5)
+        self._last_inventory_attempt = -1e12
 
         self._last_lock_check = -1e12
         self._last_probe = -1e12
@@ -301,15 +306,65 @@ class DashboardObserver:
     def _guarded(self, section: str, step: Callable[[], Any]) -> Any:
         """Run one observation step; contain any unexpected failure.
 
-        A failed observation is recorded (bounded diagnostics list) and the
-        monitoring continues — it is never reported as a successful check
-        and it never terminates the worker."""
+        A failed observation is recorded (bounded diagnostics list), its
+        affected sections are explicitly marked failed — preserving and
+        labelling their last-known values — and the monitoring continues.
+        A failed observation is never reported as a successful check and
+        never terminates the worker."""
 
         try:
             return step()
         except Exception as exc:
             self._record_failure(section, exc)
+            self._mark_step_failed(section, exc)
             return None
+
+    _STEP_SECTIONS = {
+        "metadata": (
+            "config",
+            "manifest",
+            "ownership",
+            "compatibility",
+            "interrupted_maintenance",
+        ),
+        "mcp": ("mcp",),
+        "inventory": ("inventory",),
+    }
+
+    def _mark_step_failed(self, section: str, exc: Exception) -> None:
+        """Overlay an explicit failed status on the sections owned by a step
+        whose observation raised unexpectedly (F3.2).
+
+        Previously published values are preserved and labelled last-known
+        (``last_known: true``) so the interface never presents stale
+        successful data as current. The lock step already publishes a
+        complete failed section through ``_record_failure``; the tick-level
+        ``observer`` guard only records diagnostics (its failures are in
+        scheduling bookkeeping, not observations)."""
+
+        if section == "lock" or section not in self._STEP_SECTIONS:
+            return
+        observed_at = _utc(self._wall())
+        for key in self._STEP_SECTIONS[section]:
+            with self._state_lock:
+                previous = dict(self._state[key])
+            previous["status"] = "failed"
+            previous["detail"] = (
+                f"observation failed unexpectedly "
+                f"({type(exc).__name__}: {exc}); last-known values are "
+                f"preserved but may be outdated — retried automatically"
+            )
+            previous["observed_at"] = observed_at
+            previous["last_known"] = True
+            if key == "mcp":
+                previous["instance_verified"] = False
+            self._publish(key, previous)
+        if section == "metadata":
+            # Reset the change signatures so the next metadata poll (or any
+            # lock transition) re-reads everything and recovers
+            # automatically without waiting for the files to change.
+            self._config_sig = None
+            self._manifest_sig = None
 
     def _record_failure(self, section: str, exc: Exception) -> None:
         self._failures.append(
@@ -359,6 +414,7 @@ class DashboardObserver:
                     now - self._last_lock_check < LOCK_POLL_SECONDS
                     and now - self._last_metadata_check < METADATA_POLL_SECONDS
                     and not self._probe_due(now)
+                    and not self._inventory_retry_due(now)
                 ):
                     return
             self._refresh_requested = False
@@ -394,6 +450,7 @@ class DashboardObserver:
                 refresh
                 or state_changed
                 or self._inventory_needs_observation()
+                or self._inventory_retry_due(now)
             ):
                 self._guarded("inventory", lambda: self._observe_inventory(now))
             with self._cond:
@@ -411,6 +468,19 @@ class DashboardObserver:
         with self._state_lock:
             inventory = self._state["inventory"]
         return self._inventory_started and inventory["status"] == "pending"
+
+    def _inventory_retry_due(self, now: float) -> bool:
+        """A failed inventory observation is retried automatically on a
+        bounded interval (F3.1): at most one attempt per
+        ``INVENTORY_RETRY_SECONDS``, coalesced with the normal scheduler —
+        no periodic re-scanning while the inventory is healthy."""
+
+        with self._state_lock:
+            inventory = self._state["inventory"]
+        return (
+            inventory["status"] == "failed"
+            and now - self._last_inventory_attempt >= INVENTORY_RETRY_SECONDS
+        )
 
     def _probe_due(self, now: float) -> bool:
         if now - self._last_probe < PROBE_INTERVAL_SECONDS:
@@ -528,7 +598,12 @@ class DashboardObserver:
         current = self._serving_owner_signature()
         with self._state_lock:
             mcp = self._state["mcp"]
-            if mcp["status"] not in ("reachable", "unresponsive", "unverified_responder"):
+            if mcp["status"] not in (
+                "reachable",
+                "unresponsive",
+                "unverified_responder",
+                "failed",
+            ):
                 return
             if current == self._probe_owner_signature:
                 return
@@ -954,6 +1029,27 @@ class DashboardObserver:
         kind = holder.get("kind")
         command = holder.get("command")
         state = lock.get("state")
+        if lock.get("status") == "failed":
+            # Lock diagnosis itself failed: maintenance ownership cannot be
+            # established, so the staging manifest cannot be attributed. A
+            # diagnostic failure is never evidence that maintenance has
+            # stopped — the rebuild may still be running (F3.3).
+            self._publish(
+                "interrupted_maintenance",
+                self._section(
+                    status="unverified",
+                    detail=(
+                        "a staging manifest is present but the lock "
+                        "diagnosis failed, so maintenance ownership cannot "
+                        "be established — the rebuild may still be running; "
+                        "suspected interrupted rebuild, re-evaluated when "
+                        "lock diagnostics recover (if it persists, inspect "
+                        "with 'haai-rag check-lock --bundle <bundle>')"
+                    ),
+                    observed_at=observed_at,
+                ),
+            )
+            return
         if kind == MAINTENANCE_KIND and state == "active":
             if command == "rebuild":
                 self._publish(
@@ -1015,6 +1111,27 @@ class DashboardObserver:
                         "— the rebuild may still be running (e.g. on another "
                         "host); suspected interrupted rebuild, verify the "
                         "owner (check-lock) and re-check afterwards"
+                    ),
+                    observed_at=observed_at,
+                ),
+            )
+            return
+        if kind is None and state != "unlocked":
+            # A lock exists (or has not been observed yet) but even its kind
+            # cannot be determined (e.g. a malformed payload): maintenance
+            # ownership cannot be established, so the staging manifest stays
+            # suspected. Only a verified absence of any lock (unlocked)
+            # makes the leftover marker genuine evidence below.
+            self._publish(
+                "interrupted_maintenance",
+                self._section(
+                    status="unverified",
+                    detail=(
+                        "a staging manifest is present and a lock exists "
+                        "whose kind cannot be determined — maintenance "
+                        "ownership cannot be established; suspected "
+                        "interrupted rebuild, verify with 'haai-rag "
+                        "check-lock --bundle <bundle>' and re-check afterwards"
                     ),
                     observed_at=observed_at,
                 ),
@@ -1097,24 +1214,53 @@ class DashboardObserver:
                 tools = list(result.get("tools") or [])
                 responder = result.get("server_name")
                 if responder == expected_name and tools == ["retrieve_docs"]:
-                    mcp.update(
-                        {
-                            "status": "reachable",
-                            "detail": (
-                                f"protocol check succeeded; the endpoint "
-                                f"responds and identifies as this instance "
-                                f"(server '{responder}' advertising "
-                                f"{tools})"
-                            ),
-                            "server_name": responder,
-                            "tools": tools,
-                            "instance_verified": True,
-                            "stale_reason": None,
-                            "last_success_at": observed_at,
-                            "consecutive_failures": 0,
-                            "observed_at": observed_at,
-                        }
-                    )
+                    if owner_signature is not None:
+                        mcp.update(
+                            {
+                                "status": "reachable",
+                                "detail": (
+                                    f"protocol check succeeded; the endpoint "
+                                    f"responds and identifies as this instance "
+                                    f"(server '{responder}' advertising "
+                                    f"{tools}) under the verified-active "
+                                    f"serving owner"
+                                ),
+                                "server_name": responder,
+                                "tools": tools,
+                                "instance_verified": True,
+                                "stale_reason": None,
+                                "last_success_at": observed_at,
+                                "consecutive_failures": 0,
+                                "observed_at": observed_at,
+                            }
+                        )
+                    else:
+                        # Endpoint reachability is not verified availability:
+                        # without a verified-active serving owner, a matching
+                        # responder cannot be attributed to this instance's
+                        # live service (F2). Subsequent probes cannot restore
+                        # verified availability while the owner remains
+                        # unverifiable.
+                        mcp.update(
+                            {
+                                "status": "reachable",
+                                "detail": (
+                                    f"the configured endpoint responds and "
+                                    f"identifies as this instance (server "
+                                    f"'{responder}' advertising {tools}), but "
+                                    f"instance availability is NOT verified: "
+                                    f"the serving lock's owner cannot be "
+                                    f"verified from here"
+                                ),
+                                "server_name": responder,
+                                "tools": tools,
+                                "instance_verified": False,
+                                "stale_reason": None,
+                                "last_success_at": observed_at,
+                                "consecutive_failures": 0,
+                                "observed_at": observed_at,
+                            }
+                        )
                 else:
                     # Something answers, but it is not verifiably THIS
                     # instance: never presented as verified availability (F2).
@@ -1188,8 +1334,10 @@ class DashboardObserver:
 
         No content reads, no hashing, no database access. Deferred (kept as
         a stale last-valid snapshot) while maintenance is actively running.
+        Failed observations are retried on the bounded interval above.
         """
 
+        self._last_inventory_attempt = now
         observed_at = _utc(self._wall())
         if self._maintenance_active():
             with self._state_lock:
@@ -1426,7 +1574,16 @@ class DashboardObserver:
         alerts = derive_alerts(state)
         failed_sections = sorted(
             key
-            for key in ("lock", "config", "manifest", "inventory")
+            for key in (
+                "lock",
+                "config",
+                "manifest",
+                "ownership",
+                "compatibility",
+                "interrupted_maintenance",
+                "inventory",
+                "mcp",
+            )
             if state[key].get("status") == "failed"
         )
         overall = _overall_status(alerts, failed_sections=failed_sections)
@@ -1828,14 +1985,26 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
             )
         )
     elif serving_expected and mcp.get("status") == "reachable":
-        alerts.append(
-            _inactive(
-                "E2",
-                f"serving lock held and the configured endpoint responds and "
-                f"identifies as this instance (server "
-                f"'{mcp.get('server_name')}')",
+        if mcp.get("instance_verified"):
+            alerts.append(
+                _inactive(
+                    "E2",
+                    f"serving lock held and the configured endpoint responds "
+                    f"and identifies as this instance under the "
+                    f"verified-active serving owner (server "
+                    f"'{mcp.get('server_name')}') — availability verified",
+                )
             )
-        )
+        else:
+            alerts.append(
+                _inactive(
+                    "E2",
+                    "the configured endpoint responds and identifies as this "
+                    "instance, but instance availability is unverified: the "
+                    "serving lock's owner cannot be verified from here (see "
+                    "the process details)",
+                )
+            )
     elif serving_expected and mcp.get("status") == "stale":
         alerts.append(
             _inactive(
@@ -1868,6 +2037,14 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
         )
     elif config.get("status") == "ok":
         alerts.append(_inactive("E3", "configuration loads and validates"))
+    elif config.get("status") == "failed":
+        alerts.append(
+            _inactive(
+                "E3",
+                "configuration not verifiable: the observation failed "
+                f"({config.get('detail')}); retried automatically",
+            )
+        )
     else:
         alerts.append(_inactive("E3", f"configuration not yet observed ({config.get('status')})"))
 
@@ -1909,6 +2086,13 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
             e4 = _inactive(
                 "E4",
                 ownership.get("detail") or "deferred during active maintenance",
+            )
+        elif own_status == "failed":
+            e4 = _inactive(
+                "E4",
+                "ownership not verifiable: the ownership observation failed "
+                f"({ownership.get('detail')}); last-known values are "
+                f"labelled and the observation is retried automatically",
             )
         elif own_status in ("foreign", "invalid_marker", "not_a_database"):
             e4 = _alert(
@@ -2101,6 +2285,14 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
         )
     elif interrupted.get("status") == "no_evidence":
         alerts.append(_inactive("E7", "no interrupted-rebuild evidence"))
+    elif interrupted.get("status") == "failed":
+        alerts.append(
+            _inactive(
+                "E7",
+                "interruption evidence not verifiable: the observation "
+                f"failed ({interrupted.get('detail')}); retried automatically",
+            )
+        )
     else:
         alerts.append(_inactive("E7", f"not yet observed ({interrupted.get('status')})"))
 

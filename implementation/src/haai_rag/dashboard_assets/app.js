@@ -136,12 +136,17 @@ function renderHealth(data) {
   const verificationValue = el("span");
   if (mcp.status === "reachable" && mcp.instance_verified) {
     verificationValue.appendChild(badge("instance verified", "ok"));
-    verificationValue.appendChild(el("span", null, " — the responding server identifies as this instance"));
+    verificationValue.appendChild(el("span", null, " — the responding server identifies as this instance under the verified-active serving owner"));
+  } else if (mcp.status === "reachable") {
+    verificationValue.appendChild(badge("endpoint reachable — availability unverified", "unknown"));
+    verificationValue.appendChild(el("span", null, " — the endpoint responds and identifies as this instance, but the serving owner cannot be verified"));
   } else if (mcp.status === "unverified_responder") {
     verificationValue.appendChild(badge("instance NOT verified", "warning"));
     verificationValue.appendChild(el("span", null, " — a service responds but does not identify as this instance"));
   } else if (mcp.status === "stale") {
     verificationValue.appendChild(badge("unverified (stale)", "unknown"));
+  } else if (mcp.status === "failed") {
+    verificationValue.appendChild(badge("observation failed", "unknown"));
   } else {
     verificationValue.appendChild(el("span", "muted", "not established (no verified live endpoint observation)"));
   }
@@ -213,7 +218,9 @@ function renderHealth(data) {
   const instanceVerified = el("span");
   if (process.instance_verified === true) {
     instanceVerified.appendChild(badge("verified at endpoint", "ok"));
-  } else if (process.endpoint_observed === "reachable" || process.endpoint_observed === "unverified_responder" || process.endpoint_observed === "stale") {
+  } else if (process.endpoint_observed === "reachable") {
+    instanceVerified.appendChild(badge("endpoint reachable — availability unverified", "unknown"));
+  } else if (process.endpoint_observed === "unverified_responder" || process.endpoint_observed === "stale" || process.endpoint_observed === "failed") {
     instanceVerified.appendChild(badge("not verified", "warning"));
   } else {
     instanceVerified.appendChild(el("span", "muted", "no live endpoint observation"));
