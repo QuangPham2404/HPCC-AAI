@@ -1,0 +1,132 @@
+RAG-06-UI — dashboard visual refinement: live verification record
+=================================================================
+Date: 20 December 2026 (local WSL). Agent: opencode (ntuhpc-large).
+Baseline: ea2d327 verified dashboard on origin/main f774cba (clean tree).
+
+Environment
+-----------
+- Scratch bundles (controlled test-only data, per testing/rag06/README.md):
+  /tmp/opencode/rag06-ui-bundle  = copy of fixtures/cluster_alpha, built,
+    plus docs/pending_note.txt added afterwards (E6 warning scenario)
+  /tmp/opencode/rag06-ui-beta    = copy of fixtures/cluster_beta, built with
+    the fixture config, then config.yaml corrupted afterwards (E3 critical
+    scenario; 'haai-rag build' correctly refuses invalid configs, so the
+    corruption was applied after the build)
+  /tmp/rag06-preview             = pre-existing live-serving alpha preview
+    from an earlier session (serve on 8217 + dashboard on 8500); used for
+    the healthy/serving before-after comparison, restarted (dashboard only)
+    to pick up the new assets
+- Dashboards: 8500 (preview, serving/healthy), 8501 (alpha scratch, warning),
+  8502 (beta scratch, critical); all loopback, stopped after verification.
+- Playwright MCP (Chrome for Testing 160, headless) for inspection and
+  screenshots; render_evidence.py via 'uv run --no-project --with playwright'
+  (ephemeral interpreter; project venv and dependencies untouched).
+
+Presentation changes (git diff scope)
+-------------------------------------
+implementation/src/haai_rag/dashboard_assets/style.css   (theme rewrite)
+implementation/src/haai_rag/dashboard_assets/index.html  (color-scheme meta,
+  inline SVG favicon eliminating the favicon.ico 404 console error, inline
+  H-mark brand SVG; no structural/ID/binding changes)
+implementation/src/haai_rag/dashboard_assets/app.js      (two inline legend
+  colour values only: #2c7ea3 -> #5ac8dc, #1b5570 -> #2f7f9e, required for
+  legibility of the composition legend on the dark panels; behaviour,
+  data bindings and all other lines unchanged)
+No Python files, APIs, observation logic, dependencies or tests changed.
+
+Design: Grafana-inspired dark infrastructure-monitoring theme with a distinct
+HAAI identity: blue-charcoal surfaces (#0e1418 page / #151c22 panels), HAAI
+teal accent (#4cc2d6, carried from the previous #0f6b8f family), semantic
+status colours, dot+text+colour badges (colour never the only cue), underline
+tabs, severity left-borders on alert rows retained, tabular numerals,
+system font stack (offline constraint), native dark form controls
+(color-scheme: dark), visible :focus-visible outlines.
+
+Verified behaviour preservation (Playwright MCP against live dashboards)
+-----------------------------------------------------------------------
+- Tab switching health <-> knowledge (clicks, both directions): OK
+- Document search filter: 'user_guide' -> "1 of 3 document path(s)",
+  row [user_guide.md]; 'zzz-no-such' -> "No matching documents."; cleared: OK
+- Status filter 'indexed' -> "3 of 3 document path(s)": OK
+- Document row click -> manifest details + chunk identifiers shown,
+  selected-row styling applied; second click deselects: OK
+- Refresh observations button -> POST /api/refresh, re-render: OK
+- Seven alert categories rendered in every state; active-first severity
+  ordering preserved (E6 first when warning; E3 first when critical)
+- States inspected: healthy/serving (8500: overall OK, instance verified,
+  E1-E7 all 'no alert'), warning (8501: E6 pending changes active, mode
+  unlocked, endpoint unverified), critical (8502: E3 invalid configuration
+  active, Knowledge Base 'configuration invalid' badge)
+- Console errors: 0 after the favicon fix (before the fix the only console
+  error was the pre-existing favicon.ico 404; headless evidence runs never
+  produced it). No page errors in any state.
+- Composition legend colours match the CSS bar colours (verified computed
+  styles rgb(90,200,220) / rgb(47,127,158)).
+
+Accessibility checks (computed-style verification via Playwright evaluate)
+--------------------------------------------------------------------------
+- WCAG AA contrast (>= 4.5:1) on panel #151c22 for: ink 13.10, muted 6.33,
+  ok 7.62, info 6.53, warning 7.75, critical 5.54, failed 7.15, unknown 7.06,
+  accent (alert action) 8.19, inactive tab 6.33, table header 6.33.
+  All pass AA.
+- Colour is not the only status cue: every badge carries its text label
+  plus a shape dot; alert rows carry text + severity badge + left border.
+- Keyboard focus: visible :focus-visible outlines (2px accent) on tabs,
+  refresh button, search input and selects (native controls unchanged).
+- prefers-reduced-motion respected (hover transitions gated behind
+  prefers-reduced-motion: no-preference; no other motion).
+
+Responsive checks (Playwright, 1280x900 and 390x800)
+----------------------------------------------------
+- 1280x900: no horizontal overflow on either tab.
+- 390x800: no horizontal overflow, no clipped leaf elements, no card-internal
+  horizontal scroll on either tab (an initial 12px overflow from long
+  no-wrap badges, e.g. 'verified at endpoint', was found and fixed by
+  letting badges wrap; grids collapse to one column at <= 900px as before).
+- Evidence: ui-refinement-after-narrow.png (390px, health tab).
+
+Test suites (repo root, unchanged suites)
+-----------------------------------------
+- implementation/.venv/bin/python -m unittest discover -s testing/rag06
+  -p 'test_*.py'  ->  Ran 111 tests ... OK
+  (first run had 1 failure: LifecycleIsolationTests.
+  test_mcp_stop_start_independent_of_dashboard, 'unlocked' != 'serving';
+  root cause was a leftover 'haai-rag serve' process from an earlier session
+  holding the alpha fixture's configured port 8217, blocking the test's own
+  serve subprocess; after stopping that unrelated process the full suite
+  passed 111/111 unchanged. No code change was needed.)
+- Browser-rendering evidence per testing/rag06/README.md:
+  uv run --no-project --with playwright python testing/rag06/render_evidence.py
+    --url http://127.0.0.1:8500 --out testing/rag06/evidence --label ui-refinement
+  -> all 14 steps PASS, outcome: pass, console errors: 0
+  (report: ui-refinement-render-report.json)
+- Full regression chain via testing/rag06/run_tests.sh (RAG-06 suite +
+  RAG-05..02 regressions + RAG-01 smoke): see ui-refinement-regressions.txt.
+
+Evidence files (testing/rag06/evidence/, all new, nothing overwritten)
+----------------------------------------------------------------------
+ui-refinement-before-health.png        light theme, System Health, serving state
+ui-refinement-before-knowledge.png     light theme, Knowledge Base
+ui-refinement-health.png               dark theme, System Health (render_evidence.py)
+ui-refinement-knowledge.png            dark theme, Knowledge Base (render_evidence.py)
+ui-refinement-after-health.png         dark theme, System Health, full page (Playwright MCP)
+ui-refinement-after-knowledge.png      dark theme, Knowledge Base, full page (Playwright MCP)
+ui-refinement-after-narrow.png         dark theme, 390px narrow-viewport check
+ui-refinement-after-warning-state.png  E6 warning presentation (scratch alpha)
+ui-refinement-after-critical-state.png E3 critical presentation (scratch beta)
+ui-refinement-render-report.json       render_evidence.py report (pass, 0 console errors)
+ui-refinement-live-checks.txt          this file
+ui-refinement-regressions.txt          run_tests.sh output
+
+Limitations / notes
+-------------------
+- Visual QA was performed with text-based accessibility snapshots plus
+  programmatic computed-style/contrast/geometry checks because the agent
+  session cannot view images; the screenshots are provided unchanged for
+  human review. Project-lead visual acceptance remains pending by design.
+- The pre-existing /tmp/rag06-preview 'haai-rag serve' process (port 8217)
+  was stopped after evidence collection because it conflicts with the
+  RAG-06 lifecycle tests' port expectations; the preview dashboard on 8500
+  was also stopped. Restart with the documented commands if needed.
+- No functional change was required or made; no desirable visual change was
+  dropped for requiring a logic change.

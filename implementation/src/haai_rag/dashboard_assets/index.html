@@ -3,12 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>HAAI RAG — Administrator Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%232aa5bd'/%3E%3Cpath%20d='M11%209v14M21%209v14M11%2016h10'%20stroke='%230a0f13'%20stroke-width='3.2'%20stroke-linecap='round'%20fill='none'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <div class="brand">HAAI RAG <span class="brand-sub">read-only administrator dashboard</span></div>
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+      <rect x="1" y="1" width="22" height="22" rx="5" fill="currentColor" opacity=".18"/>
+      <rect x="1" y="1" width="22" height="22" rx="5" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/>
+      <path d="M8 6.5v11M16 6.5v11M8 12h8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+    </svg>
+    HAAI RAG <span class="brand-sub">read-only administrator dashboard</span>
+  </div>
   <div class="instance">
     <span id="instance-name" class="instance-name">…</span>
     <span id="instance-bundle" class="muted mono"></span>

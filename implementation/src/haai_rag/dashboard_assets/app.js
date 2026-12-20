@@ -471,10 +471,10 @@ function renderComposition(inventory) {
   legend.appendChild(document.createTextNode("bars: "));
   const docsLegend = el("span");
   docsLegend.textContent = "■ documents   ";
-  docsLegend.style.color = "#2c7ea3";
+  docsLegend.style.color = "#5ac8dc";
   const chunksLegend = el("span");
   chunksLegend.textContent = "■ recorded chunks";
-  chunksLegend.style.color = "#1b5570";
+  chunksLegend.style.color = "#2f7f9e";
   legend.appendChild(docsLegend);
   legend.appendChild(chunksLegend);
   container.appendChild(legend);
