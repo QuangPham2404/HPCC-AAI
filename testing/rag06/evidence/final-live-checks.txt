@@ -1,0 +1,13 @@
+HAAI RAG-06 — final review patches: live behavior checks (local, real processes, port 8503)
+Date: 20 December 2026 (UTC) | Commit: ea2d327
+
+Full serve stop/restart cycle under the final patches:
+  serving:            mode: serving | mcp: reachable | instance_verified: True | overall: ok
+  after stop (TERM):  mode: unlocked | mcp: stale | instance_verified: False | overall: ok | E2: False
+  after restart:      mode: serving | mcp: reachable | instance_verified: True | overall: ok (new pid)
+  -> verified availability requires the verified-active owner; the stop invalidates the cached
+     observation (stale, not verified) without a false alert; the restarted owner re-establishes it.
+
+Browser render of the final UI (headless Chromium, both tabs, healthy serving instance):
+  14/14 checks PASS, 0 console errors (final-smoke-health/knowledge.png in /tmp scratch;
+  render report final-smoke-render-report.json).

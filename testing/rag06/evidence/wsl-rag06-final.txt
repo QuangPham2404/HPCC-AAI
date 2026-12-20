@@ -1,0 +1,405 @@
+HAAI RAG-06 — final review patches (F2, F3.1–F3.3): local (WSL) verification
+Date: 20 December 2026 (UTC) | Host: DESKTOP-KS50TCH | Commit: ea2d3271d2fc7aa3768a05ce554add2a1dc7dd36
+Commands: bash testing/rag06/run_tests.sh
+Results: RAG-06 111/111 OK; RAG-05 91/91 OK; RAG-04 21/21 OK; RAG-03 37/37 OK;
+         RAG-02 38/38 OK; RAG-01 smoke ALL CHECKS PASSED + uv pip check OK.
+
+=== full log ===
+=== RAG-06 dashboard suite ===
+test_configured_section (test_rag06.DashboardConfigTests.test_configured_section) ... ok
+test_defaults_when_section_absent (test_rag06.DashboardConfigTests.test_defaults_when_section_absent) ... ok
+test_existing_cli_still_compatible_with_dashboard_section (test_rag06.DashboardConfigTests.test_existing_cli_still_compatible_with_dashboard_section) ... ok
+test_invalid_port_rejected (test_rag06.DashboardConfigTests.test_invalid_port_rejected) ... ok
+test_non_loopback_host_rejected (test_rag06.DashboardConfigTests.test_non_loopback_host_rejected) ... ok
+test_resolve_settings_cli_port_overrides (test_rag06.DashboardConfigTests.test_resolve_settings_cli_port_overrides) ... ok
+test_resolve_settings_degraded_with_invalid_rag_config (test_rag06.DashboardConfigTests.test_resolve_settings_degraded_with_invalid_rag_config) ... ok
+test_resolve_settings_refuses_broken_dashboard_section (test_rag06.DashboardConfigTests.test_resolve_settings_refuses_broken_dashboard_section) ... ok
+test_resolve_settings_rejects_missing_bundle (test_rag06.DashboardConfigTests.test_resolve_settings_rejects_missing_bundle) ... ok
+test_unknown_key_rejected (test_rag06.DashboardConfigTests.test_unknown_key_rejected) ... ok
+test_failed_inventory_retries_automatically (test_rag06.FinalPatchTests.test_failed_inventory_retries_automatically) ... ok
+test_genuine_interruption_still_critical (test_rag06.FinalPatchTests.test_genuine_interruption_still_critical) ... ok
+test_lock_diagnostic_failure_during_active_rebuild (test_rag06.FinalPatchTests.test_lock_diagnostic_failure_during_active_rebuild) ... ok
+test_lock_diagnostic_failure_with_real_rebuild_lock (test_rag06.FinalPatchTests.test_lock_diagnostic_failure_with_real_rebuild_lock) ... ok
+test_outer_guard_failure_degrades_and_recovers (test_rag06.FinalPatchTests.test_outer_guard_failure_degrades_and_recovers) ... ok
+test_unverifiable_owner_never_establishes_verified_availability (test_rag06.FinalPatchTests.test_unverifiable_owner_never_establishes_verified_availability) ... ok
+test_added_and_deleted_paths_counted (test_rag06.InventoryTests.test_added_and_deleted_paths_counted) ... ok
+test_chunk_ids_and_timestamps_match_manifest (test_rag06.InventoryTests.test_chunk_ids_and_timestamps_match_manifest) ... ok
+test_composition_by_format (test_rag06.InventoryTests.test_composition_by_format) ... ok
+test_config_overview_flags_defaults (test_rag06.InventoryTests.test_config_overview_flags_defaults) ... ok
+test_configured_formats_and_defaults_visible (test_rag06.InventoryTests.test_configured_formats_and_defaults_visible) ... ok
+test_counts_match_manifest (test_rag06.InventoryTests.test_counts_match_manifest) ... ok
+test_documents_dir_override_respected (test_rag06.InventoryTests.test_documents_dir_override_respected) ... ok
+test_missing_documents_directory_shows_unavailable (test_rag06.InventoryTests.test_missing_documents_directory_shows_unavailable) ... ok
+test_missing_manifest_shows_not_initialized (test_rag06.InventoryTests.test_missing_manifest_shows_not_initialized) ... ok
+test_same_path_replacement_keeps_indexed_status (test_rag06.InventoryTests.test_same_path_replacement_keeps_indexed_status) ... ok
+test_unreadable_manifest_shows_unavailable (test_rag06.InventoryTests.test_unreadable_manifest_shows_unavailable) ... ok
+test_unsupported_and_hidden_files_reported_not_indexed (test_rag06.InventoryTests.test_unsupported_and_hidden_files_reported_not_indexed) ... ok
+test_existing_cli_runs_alongside_dashboard (test_rag06.LifecycleIsolationTests.test_existing_cli_runs_alongside_dashboard) ... ok
+test_invalid_port_rejected_with_usage_error (test_rag06.LifecycleIsolationTests.test_invalid_port_rejected_with_usage_error) ... ok
+test_invalid_rag_config_while_running_shows_e3 (test_rag06.LifecycleIsolationTests.test_invalid_rag_config_while_running_shows_e3) ... ok
+test_mcp_stop_start_independent_of_dashboard (test_rag06.LifecycleIsolationTests.test_mcp_stop_start_independent_of_dashboard) ... ok
+test_port_conflict_fails_cleanly (test_rag06.LifecycleIsolationTests.test_port_conflict_fails_cleanly) ... ok
+test_sigint_and_sigterm_both_graceful (test_rag06.LifecycleIsolationTests.test_sigint_and_sigterm_both_graceful) ... ok
+test_start_before_database_and_service (test_rag06.LifecycleIsolationTests.test_start_before_database_and_service) ... ok
+test_start_defaults_config_port_and_stop_cleanly (test_rag06.LifecycleIsolationTests.test_start_defaults_config_port_and_stop_cleanly) ... ok
+test_two_instances_isolated_data_and_ports (test_rag06.LifecycleIsolationTests.test_two_instances_isolated_data_and_ports) ... ok
+test_alerts_sorted_by_severity (test_rag06.ObserverHealthTests.test_alerts_sorted_by_severity) ... ok
+test_e1_active_lock_is_not_an_alert (test_rag06.ObserverHealthTests.test_e1_active_lock_is_not_an_alert) ... ok
+test_e1_stale_lock (test_rag06.ObserverHealthTests.test_e1_stale_lock) ... ok
+test_e1_unknown_lock_cross_host (test_rag06.ObserverHealthTests.test_e1_unknown_lock_cross_host) ... ok
+test_e1_unknown_lock_malformed_payload (test_rag06.ObserverHealthTests.test_e1_unknown_lock_malformed_payload) ... ok
+test_e2_active_owner_endpoint_failure_is_warning_not_critical (test_rag06.ObserverHealthTests.test_e2_active_owner_endpoint_failure_is_warning_not_critical) ... ok
+test_e2_critical_for_stale_serving_owner (test_rag06.ObserverHealthTests.test_e2_critical_for_stale_serving_owner) ... ok
+test_e2_never_fires_when_service_legitimately_stopped (test_rag06.ObserverHealthTests.test_e2_never_fires_when_service_legitimately_stopped) ... ok
+test_e2_warning_during_startup_transition (test_rag06.ObserverHealthTests.test_e2_warning_during_startup_transition) ... ok
+test_e2_warning_for_unknown_serving_owner (test_rag06.ObserverHealthTests.test_e2_warning_for_unknown_serving_owner) ... ok
+test_e3_invalid_config_does_not_break_lock_observation (test_rag06.ObserverHealthTests.test_e3_invalid_config_does_not_break_lock_observation) ... ok
+test_e3_invalid_configuration (test_rag06.ObserverHealthTests.test_e3_invalid_configuration) ... ok
+test_e4_missing_marker_needs_adoption (test_rag06.ObserverHealthTests.test_e4_missing_marker_needs_adoption) ... ok
+test_e4_ownership_mismatch (test_rag06.ObserverHealthTests.test_e4_ownership_mismatch) ... ok
+test_e4_partial_state_storage_without_manifest (test_rag06.ObserverHealthTests.test_e4_partial_state_storage_without_manifest) ... ok
+test_e4_unreadable_manifest (test_rag06.ObserverHealthTests.test_e4_unreadable_manifest) ... ok
+test_e5_rebuild_required_on_embedding_mismatch (test_rag06.ObserverHealthTests.test_e5_rebuild_required_on_embedding_mismatch) ... ok
+test_e5_reindex_required_on_chunking_change (test_rag06.ObserverHealthTests.test_e5_reindex_required_on_chunking_change) ... ok
+test_e6_pending_changes (test_rag06.ObserverHealthTests.test_e6_pending_changes) ... ok
+test_e6_same_path_replacement_not_detected (test_rag06.ObserverHealthTests.test_e6_same_path_replacement_not_detected) ... ok
+test_e7_interrupted_rebuild_evidence (test_rag06.ObserverHealthTests.test_e7_interrupted_rebuild_evidence) ... ok
+test_healthy_offline_instance (test_rag06.ObserverHealthTests.test_healthy_offline_instance) ... ok
+test_healthy_serving_with_reachable_endpoint (test_rag06.ObserverHealthTests.test_healthy_serving_with_reachable_endpoint) ... ok
+test_no_false_criticals_during_routine_maintenance (test_rag06.ObserverHealthTests.test_no_false_criticals_during_routine_maintenance) ... ok
+test_process_details_expose_missing_fields (test_rag06.ObserverHealthTests.test_process_details_expose_missing_fields) ... ok
+test_real_probe_against_closed_port_is_bounded (test_rag06.ObserverHealthTests.test_real_probe_against_closed_port_is_bounded) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
+  self.gen = func(*args, **kwds)
+ok
+test_seven_categories_always_reported (test_rag06.ObserverHealthTests.test_seven_categories_always_reported) ... ok
+test_timestamps_on_all_observations (test_rag06.ObserverHealthTests.test_timestamps_on_all_observations) ... ok
+test_uninitialized_bundle_is_informational (test_rag06.ObserverHealthTests.test_uninitialized_bundle_is_informational) ... ok
+test_app_served_from_package (test_rag06.PackagingTests.test_app_served_from_package) ... ok
+test_assets_packaged_in_wheel (test_rag06.PackagingTests.test_assets_packaged_in_wheel) ... ok
+test_dashboard_never_in_maintenance_status_output (test_rag06.ReadOnlyPreservationTests.test_dashboard_never_in_maintenance_status_output)
+The existing status command must not mention or hold the ... ok
+test_frontend_renders_data_not_markup (test_rag06.ReadOnlyPreservationTests.test_frontend_renders_data_not_markup)
+Static guarantee: the shipped JS never assigns innerHTML, so all ... ok
+test_http_surface_is_bounded (test_rag06.ReadOnlyPreservationTests.test_http_surface_is_bounded) ... ok
+test_no_forbidden_backend_calls (test_rag06.ReadOnlyPreservationTests.test_no_forbidden_backend_calls) ... ok
+test_state_untouched_on_uninitialized_and_invalid_config (test_rag06.ReadOnlyPreservationTests.test_state_untouched_on_uninitialized_and_invalid_config) ... ok
+test_state_untouched_while_maintenance_locked (test_rag06.ReadOnlyPreservationTests.test_state_untouched_while_maintenance_locked) ... ok
+test_state_untouched_while_serving (test_rag06.ReadOnlyPreservationTests.test_state_untouched_while_serving) ... ok
+test_untrusted_filenames_carried_as_data (test_rag06.ReadOnlyPreservationTests.test_untrusted_filenames_carried_as_data) ... ok
+test_active_rebuild_staging_manifest_is_not_interruption (test_rag06.ReviewFollowupTests.test_active_rebuild_staging_manifest_is_not_interruption) ... ok
+test_completed_rebuild_clears_interruption_evidence (test_rag06.ReviewFollowupTests.test_completed_rebuild_clears_interruption_evidence) ... ok
+test_discovery_failure_is_failed_not_empty (test_rag06.ReviewFollowupTests.test_discovery_failure_is_failed_not_empty) ... ok
+test_e5_suppressed_during_active_maintenance (test_rag06.ReviewFollowupTests.test_e5_suppressed_during_active_maintenance) ... ok
+test_endpoint_observation_stale_when_owner_replaced (test_rag06.ReviewFollowupTests.test_endpoint_observation_stale_when_owner_replaced) ... ok
+test_endpoint_observation_stale_when_owner_unverifiable (test_rag06.ReviewFollowupTests.test_endpoint_observation_stale_when_owner_unverifiable) ... ok
+test_endpoint_observation_stale_when_service_stops (test_rag06.ReviewFollowupTests.test_endpoint_observation_stale_when_service_stops) ... ok
+test_lock_diagnostic_failure_is_not_ok_and_recovers (test_rag06.ReviewFollowupTests.test_lock_diagnostic_failure_is_not_ok_and_recovers) ... ok
+test_missing_manifest_during_active_build_is_transitional (test_rag06.ReviewFollowupTests.test_missing_manifest_during_active_build_is_transitional) ... ok
+test_staging_manifest_under_other_active_maintenance_is_unverified (test_rag06.ReviewFollowupTests.test_staging_manifest_under_other_active_maintenance_is_unverified) ... ok
+test_staging_manifest_under_unknown_maintenance_owner_is_unverified (test_rag06.ReviewFollowupTests.test_staging_manifest_under_unknown_maintenance_owner_is_unverified) ... ok
+test_staging_manifest_with_dead_maintenance_owner_is_evidence (test_rag06.ReviewFollowupTests.test_staging_manifest_with_dead_maintenance_owner_is_evidence) ... ok
+test_stale_inventory_preserves_last_known_pending_changes (test_rag06.ReviewFollowupTests.test_stale_inventory_preserves_last_known_pending_changes) ... ok
+test_stale_inventory_without_pending_is_unverified_not_absent (test_rag06.ReviewFollowupTests.test_stale_inventory_without_pending_is_unverified_not_absent) ... ok
+test_transient_storage_absence_during_maintenance_is_not_e4 (test_rag06.ReviewFollowupTests.test_transient_storage_absence_during_maintenance_is_not_e4) ... ok
+test_unavailable_inventory_is_not_no_pending_changes (test_rag06.ReviewFollowupTests.test_unavailable_inventory_is_not_no_pending_changes) ... ok
+test_unrelated_responder_is_not_verified_availability (test_rag06.ReviewFollowupTests.test_unrelated_responder_is_not_verified_availability) ... ok
+test_worker_survives_config_loader_crash (test_rag06.ReviewFollowupTests.test_worker_survives_config_loader_crash) ... ok
+test_worker_survives_diagnostic_failures (test_rag06.ReviewFollowupTests.test_worker_survives_diagnostic_failures) ... ok
+test_worker_survives_malformed_manifest_metadata (test_rag06.ReviewFollowupTests.test_worker_survives_malformed_manifest_metadata) ... ok
+test_wrong_toolset_responder_is_not_verified_availability (test_rag06.ReviewFollowupTests.test_wrong_toolset_responder_is_not_verified_availability) ... ok
+test_explicit_refresh_forces_full_cycle (test_rag06.SchedulingTests.test_explicit_refresh_forces_full_cycle) ... ok
+test_inventory_cached_between_requests (test_rag06.SchedulingTests.test_inventory_cached_between_requests) ... ok
+test_lock_diagnosis_failure_backs_off (test_rag06.SchedulingTests.test_lock_diagnosis_failure_backs_off) ... ok
+test_lock_polls_every_five_seconds (test_rag06.SchedulingTests.test_lock_polls_every_five_seconds) ... ok
+test_maintenance_defers_inventory (test_rag06.SchedulingTests.test_maintenance_defers_inventory) ... ok
+test_manifest_change_refreshes_inventory (test_rag06.SchedulingTests.test_manifest_change_refreshes_inventory) ... ok
+test_metadata_reload_only_on_change (test_rag06.SchedulingTests.test_metadata_reload_only_on_change) ... ok
+test_no_work_when_nothing_due (test_rag06.SchedulingTests.test_no_work_when_nothing_due) ... ok
+test_probe_every_fifteen_seconds_only_when_serving_expected (test_rag06.SchedulingTests.test_probe_every_fifteen_seconds_only_when_serving_expected) ... ok
+test_probe_failure_counting_and_recovery (test_rag06.SchedulingTests.test_probe_failure_counting_and_recovery) ... ok
+test_refresh_coalesced_within_min_interval (test_rag06.SchedulingTests.test_refresh_coalesced_within_min_interval) ... ok
+test_refresh_timeout_reports_pending (test_rag06.SchedulingTests.test_refresh_timeout_reports_pending) ... ok
+test_refresh_waits_for_worker_cycle (test_rag06.SchedulingTests.test_refresh_waits_for_worker_cycle) ... ok
+test_shared_cache_across_sessions (test_rag06.SchedulingTests.test_shared_cache_across_sessions) ... ok
+
+----------------------------------------------------------------------
+Ran 111 tests in 93.370s
+
+OK
+=== RAG-05 + RAG-04 + RAG-03 + RAG-02 regression suites ===
+=== RAG-05 suite (incl. live MCP server/client protocol tests) ===
+test_admin_controlled_settings_differ_between_instances (test_rag05.IndependentInstancesTests.test_admin_controlled_settings_differ_between_instances) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
+  self.gen = func(*args, **kwds)
+ok
+test_concurrent_same_bundle_serving_refused (test_rag05.IndependentInstancesTests.test_concurrent_same_bundle_serving_refused) ... ok
+test_distinct_corpora_no_cross_instance_results (test_rag05.IndependentInstancesTests.test_distinct_corpora_no_cross_instance_results) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/socket.py:221: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/rag05-cluster_alpha-cem58zye/serve-cluster_alpha-59161.log' mode='w' encoding='utf-8'>
+  def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_stop_and_maintain_one_instance_other_remains_queryable (test_rag05.IndependentInstancesTests.test_stop_and_maintain_one_instance_other_remains_queryable) ... ok
+test_admin_boundaries_and_invalid_input (test_rag05.LiveMcpProtocolTests.test_admin_boundaries_and_invalid_input) ... ok
+test_initialize_and_tool_discovery (test_rag05.LiveMcpProtocolTests.test_initialize_and_tool_discovery) ... ok
+test_pdf_page_metadata_preserved (test_rag05.LiveMcpProtocolTests.test_pdf_page_metadata_preserved) ... ok
+test_retrieve_docs_matches_direct_retrieval (test_rag05.LiveMcpProtocolTests.test_retrieve_docs_matches_direct_retrieval) ... ok
+test_serving_does_not_mutate_the_index (test_rag05.LiveMcpProtocolTests.test_serving_does_not_mutate_the_index) ... ok
+test_aged_maintenance_lock_blocks_serving_until_recovered (test_rag05.LockCoordinationTests.test_aged_maintenance_lock_blocks_serving_until_recovered) ... ok
+test_concurrent_acquire_attempts_cannot_overlap (test_rag05.LockCoordinationTests.test_concurrent_acquire_attempts_cannot_overlap) ... ok
+test_confirmed_dead_owner_is_never_automatically_removed (test_rag05.LockCoordinationTests.test_confirmed_dead_owner_is_never_automatically_removed) ... ok
+test_live_serving_lock_is_never_evicted_because_of_age (test_rag05.LockCoordinationTests.test_live_serving_lock_is_never_evicted_because_of_age) ... ok
+test_maintenance_lock_blocks_serving (test_rag05.LockCoordinationTests.test_maintenance_lock_blocks_serving) ... ok
+test_separate_bundles_are_independent (test_rag05.LockCoordinationTests.test_separate_bundles_are_independent) ... ok
+test_serving_lock_blocks_all_mutating_commands (test_rag05.LockCoordinationTests.test_serving_lock_blocks_all_mutating_commands) ... ok
+test_serving_lock_on_unprovable_holder_fails_closed (test_rag05.LockCoordinationTests.test_serving_lock_on_unprovable_holder_fails_closed) ... ok
+test_chunking_incompatible_state_fails_closed (test_rag05.ReadinessValidationTests.test_chunking_incompatible_state_fails_closed) ... ok
+test_embedding_incompatible_state_fails_closed (test_rag05.ReadinessValidationTests.test_embedding_incompatible_state_fails_closed) ... ok
+test_foreign_owned_storage_fails_closed (test_rag05.ReadinessValidationTests.test_foreign_owned_storage_fails_closed) ... ok
+test_inconsistent_index_fails_closed (test_rag05.ReadinessValidationTests.test_inconsistent_index_fails_closed) ... ok
+test_interrupted_rebuild_fails_closed (test_rag05.ReadinessValidationTests.test_interrupted_rebuild_fails_closed) ... ok
+test_missing_ownership_marker_fails_closed (test_rag05.ReadinessValidationTests.test_missing_ownership_marker_fails_closed) ... ok
+test_ready_state_validates (test_rag05.ReadinessValidationTests.test_ready_state_validates) ... ok
+test_uninitialized_bundle_fails_closed_without_side_effects (test_rag05.ReadinessValidationTests.test_uninitialized_bundle_fails_closed_without_side_effects) ... ok
+test_validation_never_mutates_state (test_rag05.ReadinessValidationTests.test_validation_never_mutates_state) ... ok
+test_document_only_bundle_uses_safe_defaults (test_rag05.ServiceConfigTests.test_document_only_bundle_uses_safe_defaults) ... ok
+test_explicit_service_settings (test_rag05.ServiceConfigTests.test_explicit_service_settings) ... ok
+test_invalid_service_settings_rejected (test_rag05.ServiceConfigTests.test_invalid_service_settings_rejected) ... ok
+test_service_and_retrieval_changes_do_not_require_reindexing (test_rag05.ServiceConfigTests.test_service_and_retrieval_changes_do_not_require_reindexing) ... ok
+test_graceful_stop_releases_lock_and_restart_persists_without_reindexing (test_rag05.ServiceLifecycleTests.test_graceful_stop_releases_lock_and_restart_persists_without_reindexing) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
+  self.gen = func(*args, **kwds)
+ok
+test_hard_crash_leaves_recoverable_lock (test_rag05.ServiceLifecycleTests.test_hard_crash_leaves_recoverable_lock) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/rag05-cluster_alpha-dwsayn5t/serve-cluster_alpha-42159.log' mode='w' encoding='utf-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_live_service_blocks_maintenance_and_maintenance_blocks_service (test_rag05.ServiceLifecycleTests.test_live_service_blocks_maintenance_and_maintenance_blocks_service) ... ok
+test_port_conflict_fails_clearly_and_releases_lock (test_rag05.ServiceLifecycleTests.test_port_conflict_fails_clearly_and_releases_lock) ... ok
+test_startup_output_reports_effective_endpoint (test_rag05.ServiceLifecycleTests.test_startup_output_reports_effective_endpoint) ... ok
+test_stop_update_validate_restart_flow_changes_retrieval (test_rag05.ServiceLifecycleTests.test_stop_update_validate_restart_flow_changes_retrieval) ... ok
+test_active_owner_in_process (test_rag05_locks.DiagnosticsTests.test_active_owner_in_process) ... ok
+test_active_owner_of_arbitrary_age (test_rag05_locks.DiagnosticsTests.test_active_owner_of_arbitrary_age) ... ok
+test_check_lock_cli_and_json_consistency (test_rag05_locks.DiagnosticsTests.test_check_lock_cli_and_json_consistency) ... ok
+test_diagnostics_never_mutate (test_rag05_locks.DiagnosticsTests.test_diagnostics_never_mutate) ... ok
+test_stale_dead_pid_same_host (test_rag05_locks.DiagnosticsTests.test_stale_dead_pid_same_host) ... ok
+test_stale_pid_reuse_distinguished_from_owner (test_rag05_locks.DiagnosticsTests.test_stale_pid_reuse_distinguished_from_owner) ... ok
+test_status_integrates_diagnosis (test_rag05_locks.DiagnosticsTests.test_status_integrates_diagnosis) ... ok
+test_unknown_legacy_payload_with_live_pid (test_rag05_locks.DiagnosticsTests.test_unknown_legacy_payload_with_live_pid) ... ok
+test_unknown_malformed_payload (test_rag05_locks.DiagnosticsTests.test_unknown_malformed_payload) ... ok
+test_unknown_missing_pid (test_rag05_locks.DiagnosticsTests.test_unknown_missing_pid) ... ok
+test_unknown_other_host (test_rag05_locks.DiagnosticsTests.test_unknown_other_host) ... ok
+test_unknown_payload_without_process_start_identity (test_rag05_locks.DiagnosticsTests.test_unknown_payload_without_process_start_identity) ... ok
+test_unlocked (test_rag05_locks.DiagnosticsTests.test_unlocked) ... ok
+test_lock_conflict_messages_guide_the_administrator (test_rag05_locks.IndependentInstancesAndReportingTests.test_lock_conflict_messages_guide_the_administrator) ... ok
+test_lock_tools_are_never_mcp_tools (test_rag05_locks.IndependentInstancesAndReportingTests.test_lock_tools_are_never_mcp_tools) ... ok
+test_locks_are_independent (test_rag05_locks.IndependentInstancesAndReportingTests.test_locks_are_independent) ... ok
+test_maintenance_reports_lock_lifecycle (test_rag05_locks.IndependentInstancesAndReportingTests.test_maintenance_reports_lock_lifecycle) ... ok
+test_release_on_one_instance_leaves_the_other (test_rag05_locks.IndependentInstancesAndReportingTests.test_release_on_one_instance_leaves_the_other) ... ok
+test_graceful_shutdown_releases_and_restart_works (test_rag05_locks.LiveServiceLockTests.test_graceful_shutdown_releases_and_restart_works) ... ok
+test_live_service_diagnosed_active_and_blocks_maintenance (test_rag05_locks.LiveServiceLockTests.test_live_service_diagnosed_active_and_blocks_maintenance) ... ok
+test_aged_maintenance_lock_blocks_all_operations (test_rag05_locks.NoAutomaticRecoveryTests.test_aged_maintenance_lock_blocks_all_operations) ... ok
+test_confirmed_dead_and_unknown_locks_block_everything (test_rag05_locks.NoAutomaticRecoveryTests.test_confirmed_dead_and_unknown_locks_block_everything) ... ok
+test_normal_release_only_removes_own_lock (test_rag05_locks.NoAutomaticRecoveryTests.test_normal_release_only_removes_own_lock) ... ok
+test_concurrent_release_attempts_cannot_both_remove (test_rag05_locks.ReleaseLockTests.test_concurrent_release_attempts_cannot_both_remove) ... ok
+test_release_active_lock_refused_even_with_all_flags (test_rag05_locks.ReleaseLockTests.test_release_active_lock_refused_even_with_all_flags) ... ok
+test_release_after_concurrent_removal_reports_already_released (test_rag05_locks.ReleaseLockTests.test_release_after_concurrent_removal_reports_already_released) ... ok
+test_release_cannot_remove_newly_acquired_lock (test_rag05_locks.ReleaseLockTests.test_release_cannot_remove_newly_acquired_lock) ... ok
+test_release_refuses_changed_lock (test_rag05_locks.ReleaseLockTests.test_release_refuses_changed_lock) ... ok
+test_release_stale_leaves_knowledge_state_untouched (test_rag05_locks.ReleaseLockTests.test_release_stale_leaves_knowledge_state_untouched) ... ok
+test_release_stale_requires_confirmation (test_rag05_locks.ReleaseLockTests.test_release_stale_requires_confirmation) ... ok
+test_release_unknown_requires_explicit_idle_assertion (test_rag05_locks.ReleaseLockTests.test_release_unknown_requires_explicit_idle_assertion) ... ok
+test_release_unlocked_is_a_no_op (test_rag05_locks.ReleaseLockTests.test_release_unlocked_is_a_no_op) ... ok
+test_graceful_shutdown_and_restart (test_rag05_locksafety.LiveServiceRegressionTests.test_graceful_shutdown_and_restart) ... ok
+test_service_lock_reported_active_and_maintenance_excluded (test_rag05_locksafety.LiveServiceRegressionTests.test_service_lock_reported_active_and_maintenance_excluded) ... ok
+test_active_requires_full_identity_match (test_rag05_locksafety.ProcessIdentityTests.test_active_requires_full_identity_match) ... ok
+test_changed_boot_identity_is_unknown (test_rag05_locksafety.ProcessIdentityTests.test_changed_boot_identity_is_unknown) ... ok
+test_check_lock_human_output_shows_namespace (test_rag05_locksafety.ProcessIdentityTests.test_check_lock_human_output_shows_namespace) ... ok
+test_check_lock_json_includes_identity_fields (test_rag05_locksafety.ProcessIdentityTests.test_check_lock_json_includes_identity_fields) ... ok
+test_dead_pid_in_foreign_namespace_is_never_stale (test_rag05_locksafety.ProcessIdentityTests.test_dead_pid_in_foreign_namespace_is_never_stale) ... ok
+test_lock_payloads_record_namespace_and_boot_identity (test_rag05_locksafety.ProcessIdentityTests.test_lock_payloads_record_namespace_and_boot_identity) ... ok
+test_missing_identity_metadata_is_unknown (test_rag05_locksafety.ProcessIdentityTests.test_missing_identity_metadata_is_unknown) ... ok
+test_pid_reuse_with_matching_namespace_is_stale (test_rag05_locksafety.ProcessIdentityTests.test_pid_reuse_with_matching_namespace_is_stale) ... ok
+test_same_hostname_different_pid_namespace_is_unknown (test_rag05_locksafety.ProcessIdentityTests.test_same_hostname_different_pid_namespace_is_unknown) ... ok
+test_interactive_confirmation_still_works_when_unchanged (test_rag05_locksafety.ReleaseAuthorizationTests.test_interactive_confirmation_still_works_when_unchanged) ... ok
+test_live_server_lock_refused_by_cli_with_all_flags (test_rag05_locksafety.ReleaseAuthorizationTests.test_live_server_lock_refused_by_cli_with_all_flags) ... ok
+test_stale_lock_recovered_via_cli (test_rag05_locksafety.ReleaseAuthorizationTests.test_stale_lock_recovered_via_cli) ... ok
+test_unknown_lock_requires_explicit_idle_assertion_via_cli (test_rag05_locksafety.ReleaseAuthorizationTests.test_unknown_lock_requires_explicit_idle_assertion_via_cli) ... ok
+test_concurrent_recovery_cannot_remove_newly_acquired_lock (test_rag05_locksafety.SnapshotBindingTests.test_concurrent_recovery_cannot_remove_newly_acquired_lock) ... ok
+test_invalid_authorization_is_refused (test_rag05_locksafety.SnapshotBindingTests.test_invalid_authorization_is_refused) ... ok
+test_release_refuses_lock_removed_and_reacquired_during_confirmation (test_rag05_locksafety.SnapshotBindingTests.test_release_refuses_lock_removed_and_reacquired_during_confirmation) ... ok
+test_release_refuses_lock_replaced_during_pending_confirmation (test_rag05_locksafety.SnapshotBindingTests.test_release_refuses_lock_replaced_during_pending_confirmation) ... ok
+test_release_reports_lock_vanished_during_confirmation (test_rag05_locksafety.SnapshotBindingTests.test_release_reports_lock_vanished_during_confirmation) ... ok
+test_snapshot_diagnosis_matches_returned_bytes (test_rag05_locksafety.SnapshotBindingTests.test_snapshot_diagnosis_matches_returned_bytes) ... ok
+test_state_revalidation_allows_unknown_authorized_stale_now (test_rag05_locksafety.SnapshotBindingTests.test_state_revalidation_allows_unknown_authorized_stale_now) ... ok
+test_state_revalidation_refuses_stale_authorized_unknown_now (test_rag05_locksafety.SnapshotBindingTests.test_state_revalidation_refuses_stale_authorized_unknown_now) ... ok
+
+----------------------------------------------------------------------
+Ran 91 tests in 139.532s
+
+OK
+=== RAG-04 regression suite ===
+test_full_backend_flow (test_rag04.CombinedBackendTests.test_full_backend_flow) ... ok
+test_default_top_k_and_override (test_rag04.ConfigurationAndBoundaryTests.test_default_top_k_and_override) ... ok
+test_distance_threshold_semantics (test_rag04.ConfigurationAndBoundaryTests.test_distance_threshold_semantics) ... ok
+test_empty_index_returns_empty_results (test_rag04.ConfigurationAndBoundaryTests.test_empty_index_returns_empty_results) ... ok
+test_fewer_chunks_than_k (test_rag04.ConfigurationAndBoundaryTests.test_fewer_chunks_than_k) ... ok
+test_incompatible_state_is_explicit (test_rag04.ConfigurationAndBoundaryTests.test_incompatible_state_is_explicit) ... ok
+test_invalid_and_empty_queries (test_rag04.ConfigurationAndBoundaryTests.test_invalid_and_empty_queries) ... ok
+test_invalid_retrieval_settings_rejected (test_rag04.ConfigurationAndBoundaryTests.test_invalid_retrieval_settings_rejected) ... ok
+test_missing_state_is_explicit_and_never_auto_initialized (test_rag04.ConfigurationAndBoundaryTests.test_missing_state_is_explicit_and_never_auto_initialized) ... ok
+test_query_side_overrides_are_not_possible (test_rag04.ConfigurationAndBoundaryTests.test_query_side_overrides_are_not_possible) ... ok
+test_search_performs_no_mutation (test_rag04.ConfigurationAndBoundaryTests.test_search_performs_no_mutation) ... ok
+test_different_admin_configurations (test_rag04.IndependentInstanceTests.test_different_admin_configurations) ... ok
+test_no_cross_instance_results (test_rag04.IndependentInstanceTests.test_no_cross_instance_results) ... ok
+test_reopen_in_fresh_process (test_rag04.IndependentInstanceTests.test_reopen_in_fresh_process) ... ok
+test_sync_change_reflected_and_other_instance_untouched (test_rag04.IndependentInstanceTests.test_sync_change_reflected_and_other_instance_untouched) ... ok
+test_documented_query_set_finds_expected_sources (test_rag04.SemanticRelevanceTests.test_documented_query_set_finds_expected_sources) ... ok
+test_retrieval_uses_real_model_and_same_embedding_space (test_rag04.SemanticRelevanceTests.test_retrieval_uses_real_model_and_same_embedding_space) ... ok
+test_json_contract_via_cli (test_rag04.StructuredResultTests.test_json_contract_via_cli) ... ok
+test_page_metadata_preserved_and_not_fabricated (test_rag04.StructuredResultTests.test_page_metadata_preserved_and_not_fabricated) ... ok
+test_result_contract (test_rag04.StructuredResultTests.test_result_contract) ... ok
+test_text_identical_to_stored_chunks (test_rag04.StructuredResultTests.test_text_identical_to_stored_chunks) ... ok
+
+----------------------------------------------------------------------
+Ran 21 tests in 27.710s
+
+OK
+=== RAG-03 regression suite ===
+test_editing_files_alone_never_mutates (test_rag03.CliAndManualTriggerTests.test_editing_files_alone_never_mutates) ... ok
+test_full_lifecycle_exit_codes_and_summaries (test_rag03.CliAndManualTriggerTests.test_full_lifecycle_exit_codes_and_summaries) ... ok
+test_lock_conflict_exit_code_via_cli (test_rag03.CliAndManualTriggerTests.test_lock_conflict_exit_code_via_cli) ... ok
+test_rebuild_from_current_corpus (test_rag03.CliAndManualTriggerTests.test_rebuild_from_current_corpus) ... ok
+test_state_reopenable_in_fresh_process_after_sync (test_rag03.CliAndManualTriggerTests.test_state_reopenable_in_fresh_process_after_sync) ... ok
+test_status_is_readonly (test_rag03.CliAndManualTriggerTests.test_status_is_readonly) ... ok
+test_status_on_uninitialized_bundle (test_rag03.CliAndManualTriggerTests.test_status_on_uninitialized_bundle) ... ok
+test_aged_lock_is_never_automatically_removed (test_rag03.FailurePreservationTests.test_aged_lock_is_never_automatically_removed) ... ok
+test_failed_rebuild_protects_existing_state (test_rag03.FailurePreservationTests.test_failed_rebuild_protects_existing_state) ... ok
+test_overlapping_maintenance_blocked_and_instances_isolated (test_rag03.FailurePreservationTests.test_overlapping_maintenance_blocked_and_instances_isolated) ... ok
+test_sync_failure_after_partial_writes_rolls_back (test_rag03.FailurePreservationTests.test_sync_failure_after_partial_writes_rolls_back) ... ok
+test_sync_failure_restores_original_embeddings (test_rag03.FailurePreservationTests.test_sync_failure_restores_original_embeddings) ... ok
+test_sync_on_uninitialized_or_inconsistent_state (test_rag03.FailurePreservationTests.test_sync_on_uninitialized_or_inconsistent_state) ... ok
+test_add_modify_delete_and_skip (test_rag03.IncrementalSyncTests.test_add_modify_delete_and_skip) ... ok
+test_hash_change_detection_ignores_timestamps (test_rag03.IncrementalSyncTests.test_hash_change_detection_ignores_timestamps) ... ok
+test_chunking_change_reindexes_all_documents (test_rag03.NoopAndCompatibilityTests.test_chunking_change_reindexes_all_documents) ... ok
+test_embedding_identity_change_requires_rebuild (test_rag03.NoopAndCompatibilityTests.test_embedding_identity_change_requires_rebuild) ... ok
+test_noop_sync_regenerates_nothing (test_rag03.NoopAndCompatibilityTests.test_noop_sync_regenerates_nothing) ... ok
+test_retrieval_only_change_never_reembeds (test_rag03.NoopAndCompatibilityTests.test_retrieval_only_change_never_reembeds) ... ok
+test_unsupported_embedding_selector_rejected (test_rag03.NoopAndCompatibilityTests.test_unsupported_embedding_selector_rejected) ... ok
+test_adopt_refusals_and_idempotence (test_rag03.OwnershipValidationTests.test_adopt_refusals_and_idempotence) ... ok
+test_build_and_rebuild_ownership_lifecycle (test_rag03.OwnershipValidationTests.test_build_and_rebuild_ownership_lifecycle) ... ok
+test_foreign_instance_storage_rejected (test_rag03.OwnershipValidationTests.test_foreign_instance_storage_rejected) ... ok
+test_legacy_state_adoption (test_rag03.OwnershipValidationTests.test_legacy_state_adoption) ... ok
+test_ownership_preserved_through_failed_rebuild_and_recovery (test_rag03.OwnershipValidationTests.test_ownership_preserved_through_failed_rebuild_and_recovery) ... ok
+test_unrecognized_derived_directories_rejected (test_rag03.OwnershipValidationTests.test_unrecognized_derived_directories_rejected) ... ok
+test_unrelated_directory_as_storage_rejected (test_rag03.OwnershipValidationTests.test_unrelated_directory_as_storage_rejected) ... ok
+test_interrupted_after_commit_discards_stale_backup (test_rag03.RebuildFailureInjectionTests.test_interrupted_after_commit_discards_stale_backup) ... ok
+test_interrupted_before_commit_restores_previous_database (test_rag03.RebuildFailureInjectionTests.test_interrupted_before_commit_restores_previous_database) ... ok
+test_leftover_backup_never_deleted_when_new_build_fails (test_rag03.RebuildFailureInjectionTests.test_leftover_backup_never_deleted_when_new_build_fails) ... ok
+test_manifest_commit_failure_restores_previous_database (test_rag03.RebuildFailureInjectionTests.test_manifest_commit_failure_restores_previous_database) ... ok
+test_rebuild_preserves_unrelated_bundle_content (test_rag03.RebuildFailureInjectionTests.test_rebuild_preserves_unrelated_bundle_content) ... ok
+test_rebuild_with_dangerous_storage_config_rejected_before_destruction (test_rag03.RebuildFailureInjectionTests.test_rebuild_with_dangerous_storage_config_rejected_before_destruction) ... ok
+test_swap_rename_failure_restores_previous_database (test_rag03.RebuildFailureInjectionTests.test_swap_rename_failure_restores_previous_database) ... ok
+test_verification_failure_restores_previous_database (test_rag03.RebuildFailureInjectionTests.test_verification_failure_restores_previous_database) ... ok
+test_manifest_write_failure_after_db_writes_rolls_back (test_rag03.SyncFailureInjectionTests.test_manifest_write_failure_after_db_writes_rolls_back) ... ok
+test_midbatch_insertion_failure_rolls_back_fully (test_rag03.SyncFailureInjectionTests.test_midbatch_insertion_failure_rolls_back_fully) ... ok
+
+----------------------------------------------------------------------
+Ran 37 tests in 85.906s
+
+OK
+=== RAG-02 regression suite ===
+test_build_success_output_and_exit_code (test_rag02.CliTests.test_build_success_output_and_exit_code) ... ok
+test_version_and_usage (test_rag02.CliTests.test_version_and_usage) ... ok
+test_config_overrides_applied (test_rag02.ConfigurationTests.test_config_overrides_applied) ... ok
+test_folder_only_bundle_uses_defaults (test_rag02.ConfigurationTests.test_folder_only_bundle_uses_defaults) ... ok
+test_invalid_configs_rejected_before_writing_state (test_rag02.ConfigurationTests.test_invalid_configs_rejected_before_writing_state) ... ok
+test_relative_paths_resolve_against_bundle_not_cwd (test_rag02.ConfigurationTests.test_relative_paths_resolve_against_bundle_not_cwd) ... ok
+test_content_hashes_match_files (test_rag02.ManifestConsistencyTests.test_content_hashes_match_files) ... ok
+test_effective_indexing_configuration_recorded (test_rag02.ManifestConsistencyTests.test_effective_indexing_configuration_recorded) ... ok
+test_failing_document_leaves_no_state (test_rag02.ManifestConsistencyTests.test_failing_document_leaves_no_state) ... ok
+test_manifest_and_index_chunk_ids_identical (test_rag02.ManifestConsistencyTests.test_manifest_and_index_chunk_ids_identical) ... ok
+test_manifest_persists_across_process (test_rag02.ManifestConsistencyTests.test_manifest_persists_across_process) ... ok
+test_midwrite_failure_cleans_up (test_rag02.ManifestConsistencyTests.test_midwrite_failure_cleans_up) ... ok
+test_missing_documents_directory_clear_error (test_rag02.ManifestConsistencyTests.test_missing_documents_directory_clear_error) ... ok
+test_repeated_build_refuses_without_touching_state (test_rag02.ManifestConsistencyTests.test_repeated_build_refuses_without_touching_state) ... ok
+test_all_formats_indexed_with_meaningful_content (test_rag02.MixedFormatBuildTests.test_all_formats_indexed_with_meaningful_content) ... ok
+test_pdf_page_metadata_preserved_and_correct (test_rag02.MixedFormatBuildTests.test_pdf_page_metadata_preserved_and_correct) ... ok
+test_same_basename_different_directories_distinct_identity (test_rag02.MixedFormatBuildTests.test_same_basename_different_directories_distinct_identity) ... ok
+test_two_bundles_independent_state (test_rag02.MixedFormatBuildTests.test_two_bundles_independent_state) ... ok
+test_unsupported_file_reported_not_indexed (test_rag02.MixedFormatBuildTests.test_unsupported_file_reported_not_indexed) ... ok
+test_build_writes_marker_and_matching_manifest_id (test_rag02.OwnershipMarkerTests.test_build_writes_marker_and_matching_manifest_id) ... ok
+test_empty_storage_directory_initialized_safely (test_rag02.OwnershipMarkerTests.test_empty_storage_directory_initialized_safely) ... ok
+test_batched_inserts (test_rag02.RealIngestionTests.test_batched_inserts) ... ok
+test_chunk_metadata_complete (test_rag02.RealIngestionTests.test_chunk_metadata_complete) ... ok
+test_configured_chunk_size_respected (test_rag02.RealIngestionTests.test_configured_chunk_size_respected) ... ok
+test_direct_chroma_query_known_content (test_rag02.RealIngestionTests.test_direct_chroma_query_known_content) ... ok
+test_real_miniLM_embeddings (test_rag02.RealIngestionTests.test_real_miniLM_embeddings) ... ok
+test_reopen_in_fresh_process_without_reingestion (test_rag02.RealIngestionTests.test_reopen_in_fresh_process_without_reingestion) ... ok
+test_documents_outside_bundle_rejected (test_rag02.StoragePathSafetyTests.test_documents_outside_bundle_rejected) ... ok
+test_documents_symlink_escape_rejected (test_rag02.StoragePathSafetyTests.test_documents_symlink_escape_rejected) ... ok
+test_storage_at_bundle_root_rejected (test_rag02.StoragePathSafetyTests.test_storage_at_bundle_root_rejected) ... ok
+test_storage_containing_documents_rejected (test_rag02.StoragePathSafetyTests.test_storage_containing_documents_rejected) ... ok
+test_storage_equal_to_documents_rejected (test_rag02.StoragePathSafetyTests.test_storage_equal_to_documents_rejected) ... ok
+test_storage_escaping_via_dotdot_rejected (test_rag02.StoragePathSafetyTests.test_storage_escaping_via_dotdot_rejected) ... ok
+test_storage_inside_documents_rejected (test_rag02.StoragePathSafetyTests.test_storage_inside_documents_rejected) ... ok
+test_storage_outside_bundle_absolute_rejected (test_rag02.StoragePathSafetyTests.test_storage_outside_bundle_absolute_rejected) ... ok
+test_storage_path_colliding_with_manifest_rejected (test_rag02.StoragePathSafetyTests.test_storage_path_colliding_with_manifest_rejected) ... ok
+test_storage_symlink_escape_rejected (test_rag02.StoragePathSafetyTests.test_storage_symlink_escape_rejected) ... ok
+test_symlinked_storage_inside_bundle_still_valid (test_rag02.StoragePathSafetyTests.test_symlinked_storage_inside_bundle_still_valid) ... ok
+
+----------------------------------------------------------------------
+Ran 38 tests in 60.621s
+
+OK
+=== RAG-01 environment smoke / dependency consistency ===
+{
+  "chromadb": {
+    "detail": {
+      "heartbeat_ns": 1797759803440243102,
+      "version": "1.5.5"
+    },
+    "status": "ok"
+  },
+  "dependency_versions": {
+    "detail": {
+      "chromadb": "1.5.5",
+      "langchain-community": "0.4.1",
+      "langchain-text-splitters": "1.2.0",
+      "mcp": "1.30.0"
+    },
+    "status": "ok"
+  },
+  "langchain_community_document_loaders": {
+    "detail": {
+      "loader": "TextLoader",
+      "module": "langchain_community.document_loaders"
+    },
+    "status": "ok"
+  },
+  "langchain_text_splitters": {
+    "detail": {
+      "chunks": 8,
+      "max_chunk_chars": 35,
+      "splitter": "RecursiveCharacterTextSplitter"
+    },
+    "status": "ok"
+  },
+  "mcp_sdk": {
+    "detail": {
+      "protocol_version": "2025-11-25",
+      "server_class": "FastMCP"
+    },
+    "status": "ok"
+  },
+  "runtime": {
+    "detail": {
+      "implementation": "CPython",
+      "in_virtual_env": true,
+      "machine": "x86_64",
+      "python": "3.12.16",
+      "system": "Linux"
+    },
+    "status": "ok"
+  }
+}
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: /home/stvnpham/HPCC/HAAI/HPCC-AAI/implementation/.venv
+Checked 118 packages in 11ms
+All installed packages are compatible

@@ -47,9 +47,9 @@ Evidence should include positive, negative and transition cases; use actual test
 
 ## 2. Progress Report
 
-**Status:** In progress — dashboard implementation milestone complete (agent-verified) **and project-lead review follow-up F1–F4 resolved** (see Section 3).  
-**Dashboard milestone:** Agent-verified (DB-AC1–DB-AC7; review follow-up re-verified at commit `b6254e6`).  
-**Overall RAG-06:** In progress (lead re-review of the follow-up, documentation, hands-on testing and final PoC acceptance pending).  
+**Status:** In progress — dashboard implementation milestone complete (agent-verified), review follow-up F1–F4 resolved (Section 3) **and final review patches F2/F3.1–F3.3 resolved** (Section 4).  
+**Dashboard milestone:** Agent-verified (DB-AC1–DB-AC7; re-verified through the review rounds at commits `b6254e6` and `ea2d327`).  
+**Overall RAG-06:** In progress (lead re-review of the final patches, documentation, hands-on testing and final PoC acceptance pending).  
 **Project-lead acceptance:** Pending.
 
 ### Implementation summary (20 December 2026)
@@ -158,3 +158,52 @@ DB-AC2 (alert accuracy — the seven categories re-exercised across maintenance/
 ### Remaining limitations
 
 Unchanged from the milestone report (index consistency never claimed; loopback-only probing; CLI overrides unobservable; crashes outside the rebuild swap sequence only detected at the next maintenance run; cosmetic mcp-1.30.0 `ClosedResourceError` in serve logs on probe disconnect). No blockers for this follow-up.
+
+## 4. Final review patches report (20 December 2026)
+
+**Status:** Final review patches (F2 availability verification, F3.1 inventory retry, F3.2 outer-guard handling, F3.3 lock-failure/interruption classification) complete — all suites re-verified locally and on PRACE.  
+**Tested implementation commit:** **`ea2d3271d2fc7aa3768a05ce554add2a1dc7dd36`** (pushed to GitHub main, remote SHA verified; PRACE job **3150** ran this exact snapshot).  
+**Overall RAG-06:** Still In progress (lead re-review, administrator/researcher documentation, personal end-to-end testing and final PoC acceptance pending — lead-owned).
+
+### Root cause and resolution
+
+**F2 — Instance availability verification.** Root cause: `_observe_probe` set `instance_verified = True` whenever the responder matched the expected name/tool set, without consulting the serving lock. Resolution: verified availability now requires a *verified-active* serving owner — the owner signature captured at probe time must be non-None (an actively held, identity-verified serving lock). Under an unverifiable owner, an identity-matching responder is reported as endpoint reachability with `instance_verified = false` and an explicit "availability is NOT verified: the serving lock's owner cannot be verified" reason; because the owner signature is recorded per probe, subsequent scheduled probes cannot restore verified availability while the owner remains unverifiable. Recovery: once the owner is verified-active again, the cached observation is invalidated (stale) and the next scheduled probe re-establishes verified availability. E2's reachable branch distinguishes verified from unverified availability; the UI shows a distinct "endpoint reachable — availability unverified" state. CLI-override, shutdown and stale handling are unchanged; no new identification protocols; the MCP server is untouched.
+
+**F3.1 — Automatic inventory recovery.** Root cause: the scheduler only ran the inventory on first view, refresh, or manifest/config change — a `failed` inventory stayed failed despite its "retried automatically" wording. Resolution: `_inventory_retry_due` retries failed inventory observations on the metadata-poll cadence (`INVENTORY_RETRY_SECONDS` = 30 s): at most one attempt per interval, coalesced through the normal tick scheduler (the retry condition is part of the tick due-ness check, so no busy loop and no periodic re-scanning while healthy — a healthy inventory is never re-scanned by this mechanism). A successful retry republishes the normal inventory and health status with no manual refresh.
+
+**F3.2 — Outer observation failure handling.** Root cause: the step guards recorded diagnostics but left previously published sections displaying as current. Resolution: `_mark_step_failed` overlays an explicit `failed` status on the sections owned by the failing step (metadata → config/manifest/ownership/compatibility/interrupted_maintenance; mcp; inventory) while preserving and labelling last-known values (`last_known: true`, "last-known values are preserved but may be outdated — retried automatically"); the mcp overlay also clears `instance_verified`. The overall-status scan now covers every observable section, so a failed observation can never contribute to an overall OK. The metadata overlay resets the config/manifest change signatures so the next scheduled poll re-reads and recovers automatically; mcp recovers on its 15 s probe cadence; inventory via F3.1; lock already published a complete failed section. The worker-loop guard is unchanged (diagnostics only — its failures are scheduling bookkeeping, not observations).
+
+**F3.3 — Lock diagnostic failure during rebuild.** Root cause: with a staging manifest present, a failed lock diagnosis produced `holder = None → kind = None`, which fell into the final `evidence` (critical) branch — inferring that maintenance had stopped merely because the diagnosis failed. Resolution: the classification now (1) treats a failed lock diagnosis as `unverified` (suspected) — maintenance ownership cannot be established, the rebuild may still be running, with check-lock guidance and automatic re-evaluation when diagnostics recover; (2) likewise treats a lock whose kind cannot be determined (e.g. malformed payload) as `unverified`; (3) preserves `evidence` (critical) only where it is genuine — a verified unlocked bundle (nothing is running), a confirmed-dead maintenance owner, or a serving-kind lock (a rebuild cannot run under it). Verified `in_progress` (active rebuild) and the suspected/unverified maintenance-owner cases from F1 are unchanged.
+
+### Files changed
+
+- `implementation/src/haai_rag/dashboard.py` — the four patches above (probe owner-signature gating, `INVENTORY_RETRY_SECONDS`/`_inventory_retry_due` retry scheduling, `_STEP_SECTIONS`/`_mark_step_failed` overlay + extended overall scan, interrupted-maintenance classification chain, E3/E4/E7 failed-branch wording).
+- `implementation/src/haai_rag/dashboard_assets/app.js` — "endpoint reachable — availability unverified" display states.
+- `testing/rag06/test_rag06.py` — six new targeted regression tests (`FinalPatchTests`).
+
+**No existing RAG ingestion, indexing, retrieval, database management, locking, recovery or MCP server logic was modified** — all changes are confined to the dashboard layer and its tests; the dashboard remains strictly read-only; no new dependencies, alert categories, APIs or monitoring infrastructure; all previously accepted F1–F4 behaviour is preserved (covered by the unchanged `ReviewFollowupTests`).
+
+### Targeted tests added and results
+
+`FinalPatchTests` (all passing locally and on PRACE), each exercising failure **and** recovery:
+
+1. `test_unverifiable_owner_never_establishes_verified_availability` — identity-matching responder under an unverifiable serving owner: `reachable` + `instance_verified=false` + explicit reason, unchanged across subsequent scheduled probes; recovery path: verified-active owner → observation invalidated (stale) → next probe re-establishes verified availability.
+2. `test_failed_inventory_retries_automatically` — failed inventory retried exactly at the bounded interval (ordinary ticks in between cause **no** extra discovery calls — coalescing verified), recovering inventory/E6/overall status without manual refresh.
+3. `test_outer_guard_failure_degrades_and_recovers` — an unexpected exception past the internal catches (patched `compare_compatibility`) marks all affected sections failed with preserved, labelled last-known values; overall `unknown` (never OK); diagnostics populated; automatic recovery on the next scheduled poll with fresh, unlabelled sections.
+4. `test_lock_diagnostic_failure_during_active_rebuild` — diagnostic failure with a staging manifest on an unlocked bundle stays `unverified` (no critical E7); after diagnostics recover, genuine evidence is correctly reported.
+5. `test_lock_diagnostic_failure_with_real_rebuild_lock` — the same under a *real* actively-held rebuild lock (no false critical during the rebuild; `in_progress` and `no_evidence` after recovery/commit).
+6. `test_genuine_interruption_still_critical` — genuine interruption (unlocked bundle; and confirmed-dead maintenance owner) remains `evidence`/critical.
+
+### Full regression results
+
+- **Local (WSL), commit `ea2d327`:** RAG-06 **111/111 OK**; RAG-05 **91/91 OK**; RAG-04 **21/21 OK**; RAG-03 **37/37 OK**; RAG-02 **38/38 OK**; RAG-01 smoke **ALL CHECKS PASSED** + `uv pip check` OK. Evidence: [wsl-rag06-final.txt](../testing/rag06/evidence/wsl-rag06-final.txt).
+- **PRACE job 3150** (cpu partition, 4 CPU/8 GiB/20 min, account proj-ops, node hpc-lab-lenovo, state stamp `ea2d327…` = pushed GitHub main): identical results — 111/91/21/37/38 all OK, smoke passed, **suite exit status 0**. Evidence: [prace-rag06-final-job-3150.txt](../testing/rag06/evidence/prace-rag06-final-job-3150.txt).
+- **Live checks** (real `serve`/`dashboard` processes): serving `reachable | instance_verified: True | ok`; after stop `unlocked | stale | not verified | ok` with no E2; after restart (new PID) verified availability re-established; both tabs browser-rendered, 14/14 checks, zero console errors. Evidence: [final-live-checks.txt](../testing/rag06/evidence/final-live-checks.txt).
+
+### Evidence file references
+
+`testing/rag06/evidence/`: `wsl-rag06-final.txt`, `prace-rag06-final-job-3150.txt`, `final-live-checks.txt` (this patch set); `wsl-rag06-followup.txt`, `prace-rag06-followup-job-3149.txt`, `followup-live-checks.txt` (F1–F4); `wsl-rag06-suite.txt`, `wsl-regressions.txt`, `prace-rag06-job-3148.txt`, `prace-loginpod-demo.txt`, `local-*/prace-*` renders (milestone).
+
+### Remaining limitations / unresolved findings
+
+Unchanged from the previous reports: index consistency is never claimed by the dashboard; MCP probing is loopback-configured-endpoints only; `serve --host/--port` CLI overrides remain unobservable (displayed as explicit ambiguity); crashes outside the rebuild swap sequence are only detected at the next maintenance run; the cosmetic mcp-1.30.0 `ClosedResourceError` in serve logs on probe disconnect. **No unresolved findings from this review round.** Overall RAG-06 is not marked complete — administrator/researcher documentation, personal end-to-end testing and final PoC acceptance remain under the project lead's responsibility.
