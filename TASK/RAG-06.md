@@ -47,10 +47,69 @@ Evidence should include positive, negative and transition cases; use actual test
 
 ## 2. Progress Report
 
-**Status:** Not started (dashboard task prepared; awaiting explicit assignment).  
-**Dashboard milestone:** Not started.  
-**Overall RAG-06:** Not started.  
+**Status:** In progress — dashboard implementation milestone complete (agent-verified).  
+**Dashboard milestone:** Agent-verified (DB-AC1–DB-AC7, see below).  
+**Overall RAG-06:** In progress (lead review, documentation, hands-on testing and final PoC acceptance pending).  
 **Project-lead acceptance:** Pending.
 
-<!-- Agent: append/update the report at commencement and handover; keep Section 1 unchanged.
-Record actual implementation summary, changed paths, tested SHA, commands/tests/outcomes and evidence against every DB-AC, test environment/remote stamp/jobs, failures or checks not run, open limitations/blockers, next action and lead acceptance status. Update ../PROGRESS.md. Overall RAG-06 remains in progress after successful dashboard verification pending lead-owned wrap-up. -->
+### Implementation summary (20 December 2026)
+
+Read-only administrator dashboard implemented per [RAG-DASHBOARD-DESIGN.md](../planning/design/RAG-DASHBOARD-DESIGN.md), strictly as an observability layer over the existing backend — the dashboard observes, the CLI controls, the backend enforces. No RAG-01–05 core logic, semantics or behaviour was changed (regressions re-verified locally and on PRACE).
+
+- **Backend** `implementation/src/haai_rag/dashboard.py`: `DashboardObserver` (single coalesced observation worker; injectable clocks/probe for deterministic tests; process-local cache shared across requests and sessions) + seven-alert derivation (E1–E7, pure function of the snapshot) + read-only Starlette app (`GET /api/health`, `/api/documents`, `/api/config`, `POST /api/refresh`, three static assets; 404/405 for everything else) + `haai-rag dashboard` runner (uvicorn, loopback, SIGINT/SIGTERM graceful).
+- **Frontend** `implementation/src/haai_rag/dashboard_assets/` (packaged, no CDN/frameworks): two tabs (System Health; Knowledge Base), all dynamic strings rendered via `textContent`/`createElement` (never `innerHTML`), CSS bar charts, search/filter/status views, refresh button (observation-only), observation timestamps and explicit unknown/stale/unavailable states throughout.
+- **Reuse, not reimplementation:** lock diagnosis via `lockdiag.diagnose_lock` (same engine as `check-lock`), config via `load_config`, manifest via `load_manifest`, ownership via `describe_ownership`/`inspect_marker`, compatibility via `maintenance.compare_compatibility` (extracted as a public, behaviour-identical helper — the only touched existing function, alias preserves the private name), discovery via `ingest.discover_documents` (path-level; no content reads/hashing), interrupted-rebuild evidence via the same staging-manifest marker the serve readiness check uses, MCP reachability via a bounded loopback-only protocol check (initialize + tool discovery + clean disconnect; never `retrieve_docs`).
+- **Observation cadence:** lock/owner 5 s; MCP probe 15 s while serving expected (3 s/6 s bounded, consecutive-failure tracking, startup-grace and CLI-override ambiguity handling so startup/legitimate stops/maintenance never produce false criticals); config/manifest stat-checked every 30 s and reloaded only on change/refresh/lock transition; path inventory on first Knowledge Base view, manifest/config change or explicit refresh, cached in between, deferred (stale-marked) during active maintenance. Index consistency is never claimed: displayed as "not verified by dashboard — run status with the service stopped and the bundle idle".
+- **Integration (additive only):** optional `dashboard:` config section (`host` loopback-enforced, `port`, defaults 127.0.0.1:8500; absent section = defaults, existing configs unaffected), `default_settings()` pure lookup, `haai-rag dashboard --bundle DIR [--port PORT]`, direct dependency declarations `starlette>=1.10,<2` / `uvicorn>=0.58` at their already-locked versions, packaged static assets, degraded startup that resolves dashboard settings even when the RAG config is invalid (E3 shown at runtime, startup refused only when the `dashboard:` section itself is broken).
+
+### Changed paths
+
+- Added: `implementation/src/haai_rag/dashboard.py`, `implementation/src/haai_rag/dashboard_assets/{index.html,style.css,app.js}`, `testing/rag06/{test_rag06.py,render_evidence.py,run_tests.sh,prace-job.sh,README.md,fixtures/…,evidence/…}`.
+- Modified (additive): `config.py` (dashboard section + `default_settings()`), `cli.py` (dashboard command), `maintenance.py` (public `compare_compatibility` = identical function + private alias), `pyproject.toml`/`uv.lock` (direct deps only; no version changes), `implementation/README.md` (documentation).
+
+### Tested implementation commits
+
+- **`ef5cfe99d96662026ba41f0e718082485a3324cb`** (pushed to GitHub main, remote SHA verified) — final tested state: local full verification + PRACE job 3148 + login-pod demo + browser evidence.
+- `c262dc63be2252db2c18b21a0fa5b4475e8c51d0` — initial implementation; superseded by the fix commit below.
+
+### Verification against DB-AC1–DB-AC7 (all agent-verified)
+
+| ID | Result | Evidence (all under [testing/rag06/evidence/](../testing/rag06/evidence/) unless noted) |
+| --- | --- | --- |
+| DB-AC1 Content | **Pass** — both tabs browser-rendered (headless Chromium) with a built synthetic bundle, locally and against the PRACE login pod; all values from the existing backend; navigation, health summary, seven-category panel, timestamps, checks, document table/search/filter, manifest-backed composition and chunk identifiers, config overview with defaults flagged; packaged assets verified in the built wheel and served from the installed package; no mock values in runtime output | `local-{health,knowledge}.png`, `local-render-report.json` (14/14 render checks, 0 console errors), `prace-{health,knowledge}.png`, `prace-render-report.json`; `test_rag06.py` `PackagingTests`, `DashboardConfigTests` |
+| DB-AC2 Health/alert accuracy | **Pass** — controlled scenarios for all seven categories: uninitialized (informational, no false critical), healthy offline, healthy serving + reachable endpoint, active/stale/unknown/malformed locks (E1), unresponsive endpoint incl. startup-transition warning vs critical after grace+2 failures, stale-owner critical, unknown-owner warning with explicit endpoint-override ambiguity (E2), invalid config incl. while a dashboard process is running (E3), unreadable manifest / ownership mismatch / missing marker (adopt) / partial state (E4), chunking-change reindex + embedding-mismatch rebuild (E5), pending add/delete with same-path replacement not detected (E6), interrupted-rebuild marker (E7); maintenance transitions produce no false criticals; no fabricated live-consistency result (always "not verified by dashboard") | `ObserverHealthTests` (84-test suite), `wsl-rag06-suite.txt`, `prace-rag06-job-3148.txt` |
+| DB-AC3 Inventory accuracy | **Pass** — counts, chunk IDs, timestamps, formats, configured defaults/overrides compared against manifest/config/discovery; add/delete and same-path replacement counted correctly; missing documents directory and missing/unreadable manifest show unavailable (never false empty/synchronized); documents-directory override respected | `InventoryTests` |
+| DB-AC4 Read-only & preservation | **Pass** — instrumented runs forbid `VectorStore`, embedding function, `document_hash`, heavy `status()`, sync/rebuild/build, `load_document_chunks`, `maintenance_lock`/`serving_lock`, `perform_lock_release`, `Retriever`, ChromaDB clients during all endpoint activity (serving-locked and maintenance-locked included); SHA-256 content fingerprints of the whole bundle identical before/after dashboard-only actions; HTTP surface bounded (404 unknown paths incl. traversal, 405 wrong methods, query parameters ignored); frontend uses no `innerHTML`/`eval` (static check) and hostile filenames travel as data; loopback-only bind enforced in config and CLI; implementation diff reviewed — additive only, no core RAG algorithm/semantics changes | `ReadOnlyPreservationTests`; `git diff` of `c262dc6` vs `825e3d4` (config/cli/maintenance changes additive) |
+| DB-AC5 Refresh correctness/efficiency | **Pass** — deterministic clocks demonstrate nominal 5 s lock / 15 s expected-service probe / 30 s metadata checks; manifest reload only on metadata change; cached path inventory (no re-walk when nothing changed); shared cache across requests/sessions; coalesced explicit refresh (min-interval, worker-cycle wait, timeout reporting); probe failure counting, recovery, bounded real-timeout and lock-diagnosis failure backoff; timestamps on every observation; no hashing/embedding/Chroma/full-status anywhere (instrumentation above); deferred/stale inventory under maintenance with last-valid display | `SchedulingTests` |
+| DB-AC6 Lifecycle & isolation | **Pass** — real `haai-rag dashboard` subprocesses: default config port and CLI port, port conflict → clean exit 1 with guidance, invalid port → exit 2, start before DB/service (then build observed after refresh), `serve` stop/start observed independently while the dashboard survives, SIGINT and SIGTERM both graceful (exit 0, "no bundle state, lock or service was modified", no lock residue), two bundles on two ports with isolated data and no crossing, invalid RAG config while running → HTTP 200 + E3, existing CLI (`status`, `check-lock --json`) runs alongside | `LifecycleIsolationTests` |
+| DB-AC7 Remote integration & regression | **Pass** — full regression chain on WSL **and** on the exact-commit PRACE snapshot (state stamp `ef5cfe9…` = pushed GitHub main): RAG-06 84/84, RAG-05 91/91, RAG-04 21/21, RAG-03 37/37, RAG-02 38/38, RAG-01 smoke/dep consistency all OK (job **3148**, cpu/4 CPU/8 GiB/19 min, exit 0); bounded login-pod dashboard (loopback 8500) reached from the local workstation's browser through `ssh -N -L 8500:127.0.0.1:8500 prace-login`, real health/inventory display (serving + reachable MCP observed), screenshots + JSON render report with zero console errors, independent shutdown verified (serve stop → dashboard shows unlocked, no false alerts; dashboard SIGTERM → clean exit, no lock side effects), all processes/tunnels/scratch data cleaned up | `prace-rag06-job-3148.txt`, `prace-loginpod-demo.txt`, `prace-*.png`, `prace-render-report.json`, `wsl-regressions.txt` |
+
+Hosting policy for the login-pod demonstration was confirmed before the run: the verified cluster policy is "login pod for light interactive work" and persistent user services remain unauthorized (DEVELOPMENT-WORKFLOW §4/§9), so the demonstration was kept strictly bounded (minutes), loopback-only, task-authorized per item 7 above, in the same accepted pattern as the RAG-05 smoke test, with explicit cleanup and **no claim of persistent hosting policy or production readiness**.
+
+### Failures encountered and fixed (within scope)
+
+1. First PRACE regression job **3147** (commit `c262dc6`) failed 69 tests — the login-pod demo had built/served the fixture *in place* in the synced tree, and `copy_fixture` copied the resulting real login-pod serving lock into every test bundle; the compute-node tests then hit exactly the fail-closed lock refusal the design mandates (the lock policy worked correctly across NFS). Fixed in `ef5cfe9`: `copy_fixture` strips generated state (manifest/chroma_data/lock files) and the demo procedure builds a scratch copy under `/tmp`. Job 3148 then passed everything.
+2. Local iterations: refresh-coalescing initially swallowed explicit refreshes after any recent lock-poll cycle (fixed: coalesce only with a recent *explicit refresh*); `request_refresh` wait deadline initially used the injectable scheduling clock (fixed: real-time deadline); synthetic test locks initially lacked process-start identity (diagnosed unknown instead of active). All covered by the committed tests.
+
+### Test environments
+
+- Local: WSL, uv-managed CPython 3.12.16, package installed editable from the working tree; MiniLM model cache warm.
+- PRACE: login pod `slurm-login-nscc-…` + compute node `hpc-lab-lenovo` (job 3148, account proj-ops, cpu partition, 4 CPU / 8 GiB / 60-min bound), fresh dedicated tree `~/haai-rag06-test` created via `git archive` of the pushed commit (evidence dirs excluded), state stamp verified `ef5cfe99d96662026ba41f0e718082485a3324cb`, environment recreated with `implementation/setup-env.sh` (`uv sync --locked`), model cache warm on the NFS home.
+
+### Remaining limitations (truthful state)
+
+- Index consistency is never verified by the dashboard (by design) — the UI states this and points to `haai-rag status` on an idle bundle; no new persisted status artifact exists.
+- MCP probing is restricted to loopback-configured endpoints (PoC policy): a non-loopback configured endpoint is displayed as "not probed (probing restricted to loopback)".
+- `serve --host/--port` CLI overrides remain unobservable; E2 always carries the ambiguity note instead of claiming a verified service failure.
+- A crash outside the rebuild swap sequence is still only detected at the next maintenance run (unchanged backend limitation); the dashboard surfaces only existing interrupted-rebuild evidence.
+- The mcp 1.30.0 SDK logs a cosmetic `ClosedResourceError` in the *serve* log when the dashboard's probe disconnects (known pre-existing SDK behaviour, documented in PROGRESS.md; probe results are unaffected).
+- Loopback binding is enforced but is not authentication (other host users may reach loopback) — stated in the UI footer and design.
+
+### Remaining work (outside this milestone, lead-owned)
+
+- Project-lead review of the dashboard implementation and this report; any separately authorized backend safety patches (interrupted-sync hardening, standalone retrieval validation, status JSON) remain outside this assignment.
+- Administrator and researcher documentation (prepared by the lead in parallel), hands-on testing of both workflows, the full remote OpenCode agent demonstration (design AC6) and final AC1–AC10 / overall PoC acceptance.
+
+### Handover
+
+Implementation, tests, fixtures and evidence are pushed to GitHub main. Tested implementation commit: **`ef5cfe99d96662026ba41f0e718082485a3324cb`** (this handover update is a documentation-only commit on top). Launch/reproduce with `bash testing/rag06/run_tests.sh` (local) and the procedures in [testing/rag06/README.md](../testing/rag06/README.md) (browser evidence + bounded PRACE login-pod demo). The dashboard milestone is agent-verified; overall RAG-06 remains In progress pending lead review and the lead-owned wrap-up above.

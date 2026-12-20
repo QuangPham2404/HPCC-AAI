@@ -1,0 +1,92 @@
+{
+  "label": "prace",
+  "url": "http://127.0.0.1:8500",
+  "generated_at": "2026-12-20T05:14:33+00:00",
+  "console_errors": [],
+  "steps": [
+    {
+      "step": "page loaded",
+      "ok": true,
+      "detail": "HAAI RAG \u2014 Administrator Dashboard"
+    },
+    {
+      "step": "health summary rendered",
+      "ok": true,
+      "detail": "overall=OK"
+    },
+    {
+      "step": "instance identity rendered",
+      "ok": true,
+      "detail": "alpha"
+    },
+    {
+      "step": "seven-category panel rendered",
+      "ok": true,
+      "detail": "7 categories"
+    },
+    {
+      "step": "detailed checks rendered",
+      "ok": true,
+      "detail": "8 rows"
+    },
+    {
+      "step": "observation timestamp rendered",
+      "ok": true,
+      "detail": "Last rendered: 2026-12-20 05:14:33 UTC"
+    },
+    {
+      "step": "System Health screenshot",
+      "ok": true,
+      "detail": "prace-health.png"
+    },
+    {
+      "step": "Knowledge Base overview rendered",
+      "ok": true,
+      "detail": "3 docs / 3 chunks"
+    },
+    {
+      "step": "document inventory rendered",
+      "ok": true,
+      "detail": "3 rows"
+    },
+    {
+      "step": "search filter works",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "composition rendered",
+      "ok": true,
+      "detail": "3 formats"
+    },
+    {
+      "step": "configuration overview rendered",
+      "ok": true,
+      "detail": "17 settings"
+    },
+    {
+      "step": "document details show chunk identifiers",
+      "ok": true,
+      "detail": "1 ids"
+    },
+    {
+      "step": "Knowledge Base screenshot",
+      "ok": true,
+      "detail": "prace-knowledge.png"
+    }
+  ],
+  "overall": "OK",
+  "overall_summary": "No active alerts. Unverified items are listed in the checks below.",
+  "instance": "alpha",
+  "alert_categories_rendered": 7,
+  "check_rows": 8,
+  "health_rendered_at": "Last rendered: 2026-12-20 05:14:33 UTC",
+  "manifest_documents": "3",
+  "manifest_chunks": "3",
+  "document_rows": 3,
+  "composition_rows": 3,
+  "config_rows": 17,
+  "chunk_ids_visible": 1,
+  "console_error_count": 0,
+  "outcome": "pass"
+}

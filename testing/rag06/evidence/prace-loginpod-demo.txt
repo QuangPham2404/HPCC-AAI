@@ -1,0 +1,76 @@
+HAAI RAG-06 — PRACE login-pod dashboard demonstration (bounded, loopback-only)
+===============================================================================
+Date: 20 December 2026 (UTC)
+Tested commit (state stamp, synced tree ~/haai-rag06-test): ef5cfe99d96662026ba41f0e718082485a3324cb
+Host: PRACE login pod slurm-login-nscc-79c467c7bc-7nwl6 (user pham0094)
+Local workstation: WSL (this development host), Chromium via Playwright (headless)
+
+Hosting policy basis (confirmed before the demonstration):
+- Verified cluster policy: the login pod is for light interactive work;
+  compute belongs in Slurm jobs (DEVELOPMENT-WORKFLOW.md §4). The demo is a
+  short-lived user process bound to loopback only, cleaned up immediately —
+  no persistent service, no daemon, no autostart, no public bind.
+- Persistent user services remain unverified/unauthorized (workflow §9);
+  this demonstration makes no persistent-hosting claim.
+- Authorization: TASK/RAG-06.md item 7 explicitly requires the bounded
+  login-pod browser demonstration "loopback-only, via permitted SSH
+  forwarding"; the same bounded pattern (loopback service + SSH forward +
+  local client) was task-authorized and lead-accepted for RAG-05.
+
+Procedure (corrected scratch-copy procedure; first attempt at c262dc6 built
+the fixture in place, which PRACE job 3147 then correctly refused via the
+fail-closed bundle lock — fixture-pristine handling fixed in ef5cfe9):
+
+  ssh prace-login
+  cd ~/haai-rag06-test
+  rm -rf /tmp/haai-rag06-demo-bundle
+  cp -r testing/rag06/fixtures/cluster_alpha /tmp/haai-rag06-demo-bundle
+  implementation/.venv/bin/haai-rag build --bundle /tmp/haai-rag06-demo-bundle
+  setsid nohup .../haai-rag serve     --bundle /tmp/haai-rag06-demo-bundle ... &
+  setsid nohup .../haai-rag dashboard --bundle /tmp/haai-rag06-demo-bundle --port 8500 &
+
+Login-pod health probe (curl on the pod):
+  overall: ok | mode: serving | mcp: reachable | bundle: /tmp/haai-rag06-demo-bundle
+
+Local workstation:
+  ssh -N -L 8500:127.0.0.1:8500 prace-login &
+  curl http://127.0.0.1:8500/api/health  -> bundle /tmp/haai-rag06-demo-bundle (tunnel verified)
+  python testing/rag06/render_evidence.py --url http://127.0.0.1:8500 \
+      --out testing/rag06/evidence --label prace
+
+Browser rendering through the SSH forward (headless Chromium, both tabs):
+  [PASS] page loaded — HAAI RAG — Administrator Dashboard
+  [PASS] health summary rendered — overall=OK
+  [PASS] instance identity rendered — alpha
+  [PASS] seven-category panel rendered — 7 categories
+  [PASS] detailed checks rendered — 8 rows
+  [PASS] observation timestamp rendered — Last rendered: 2026-12-20 05:14:33 UTC
+  [PASS] System Health screenshot — prace-health.png
+  [PASS] Knowledge Base overview rendered — 3 docs / 3 chunks
+  [PASS] document inventory rendered — 3 rows
+  [PASS] search filter works
+  [PASS] composition rendered — 3 formats
+  [PASS] configuration overview rendered — 17 settings
+  [PASS] document details show chunk identifiers — 1 ids
+  [PASS] Knowledge Base screenshot — prace-knowledge.png
+  console errors: 0   |   outcome: pass
+  (screenshots: prace-health.png, prace-knowledge.png; report: prace-render-report.json)
+
+Independent shutdown (service stop -> dashboard survives -> dashboard stop):
+  $ pkill -f "haai-rag serve"; sleep 6
+  after serve stop - mode: unlocked | overall: ok | lock: unlocked
+  $ kill <dashboard-pid>            # SIGTERM
+  dashboard exited cleanly
+  no lock residue
+  dashboard log tail: "dashboard stopped; no bundle state, lock or service was modified"
+
+Cleanup (verified):
+  - serve and dashboard processes stopped; no lock file left in the bundle
+  - rm -rf /tmp/haai-rag06-demo-bundle /tmp/haai-rag06-{dashboard,serve}.log
+  - local SSH tunnel killed
+  - synced tree ~/haai-rag06-test left pristine (fixtures contain only
+    config.yaml + docs/)
+
+Bound: the demonstration ran for a few minutes only; nothing persisted on
+the login pod beyond the disposable synced test tree. No claim of
+persistent hosting policy or production readiness is made.

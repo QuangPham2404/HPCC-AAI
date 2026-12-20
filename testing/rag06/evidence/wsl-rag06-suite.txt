@@ -1,0 +1,98 @@
+HAAI RAG-06 — local (WSL) dashboard suite run (verbose)
+Date: 20 December 2026 (UTC) | Host: DESKTOP-KS50TCH | Interpreter: Python 3.12.16
+Commit: ef5cfe99d96662026ba41f0e718082485a3324cb (implementation + tests)
+Command: cd testing/rag06 && ../../implementation/.venv/bin/python -m unittest discover -s . -p 'test_*.py' -v
+
+test_configured_section (test_rag06.DashboardConfigTests.test_configured_section) ... ok
+test_defaults_when_section_absent (test_rag06.DashboardConfigTests.test_defaults_when_section_absent) ... ok
+test_existing_cli_still_compatible_with_dashboard_section (test_rag06.DashboardConfigTests.test_existing_cli_still_compatible_with_dashboard_section) ... ok
+test_invalid_port_rejected (test_rag06.DashboardConfigTests.test_invalid_port_rejected) ... ok
+test_non_loopback_host_rejected (test_rag06.DashboardConfigTests.test_non_loopback_host_rejected) ... ok
+test_resolve_settings_cli_port_overrides (test_rag06.DashboardConfigTests.test_resolve_settings_cli_port_overrides) ... ok
+test_resolve_settings_degraded_with_invalid_rag_config (test_rag06.DashboardConfigTests.test_resolve_settings_degraded_with_invalid_rag_config) ... ok
+test_resolve_settings_refuses_broken_dashboard_section (test_rag06.DashboardConfigTests.test_resolve_settings_refuses_broken_dashboard_section) ... ok
+test_resolve_settings_rejects_missing_bundle (test_rag06.DashboardConfigTests.test_resolve_settings_rejects_missing_bundle) ... ok
+test_unknown_key_rejected (test_rag06.DashboardConfigTests.test_unknown_key_rejected) ... ok
+test_added_and_deleted_paths_counted (test_rag06.InventoryTests.test_added_and_deleted_paths_counted) ... ok
+test_chunk_ids_and_timestamps_match_manifest (test_rag06.InventoryTests.test_chunk_ids_and_timestamps_match_manifest) ... ok
+test_composition_by_format (test_rag06.InventoryTests.test_composition_by_format) ... ok
+test_config_overview_flags_defaults (test_rag06.InventoryTests.test_config_overview_flags_defaults) ... ok
+test_configured_formats_and_defaults_visible (test_rag06.InventoryTests.test_configured_formats_and_defaults_visible) ... ok
+test_counts_match_manifest (test_rag06.InventoryTests.test_counts_match_manifest) ... ok
+test_documents_dir_override_respected (test_rag06.InventoryTests.test_documents_dir_override_respected) ... ok
+test_missing_documents_directory_shows_unavailable (test_rag06.InventoryTests.test_missing_documents_directory_shows_unavailable) ... ok
+test_missing_manifest_shows_not_initialized (test_rag06.InventoryTests.test_missing_manifest_shows_not_initialized) ... ok
+test_same_path_replacement_keeps_indexed_status (test_rag06.InventoryTests.test_same_path_replacement_keeps_indexed_status) ... ok
+test_unreadable_manifest_shows_unavailable (test_rag06.InventoryTests.test_unreadable_manifest_shows_unavailable) ... ok
+test_unsupported_and_hidden_files_reported_not_indexed (test_rag06.InventoryTests.test_unsupported_and_hidden_files_reported_not_indexed) ... ok
+test_existing_cli_runs_alongside_dashboard (test_rag06.LifecycleIsolationTests.test_existing_cli_runs_alongside_dashboard) ... ok
+test_invalid_port_rejected_with_usage_error (test_rag06.LifecycleIsolationTests.test_invalid_port_rejected_with_usage_error) ... ok
+test_invalid_rag_config_while_running_shows_e3 (test_rag06.LifecycleIsolationTests.test_invalid_rag_config_while_running_shows_e3) ... ok
+test_mcp_stop_start_independent_of_dashboard (test_rag06.LifecycleIsolationTests.test_mcp_stop_start_independent_of_dashboard) ... ok
+test_port_conflict_fails_cleanly (test_rag06.LifecycleIsolationTests.test_port_conflict_fails_cleanly) ... ok
+test_sigint_and_sigterm_both_graceful (test_rag06.LifecycleIsolationTests.test_sigint_and_sigterm_both_graceful) ... ok
+test_start_before_database_and_service (test_rag06.LifecycleIsolationTests.test_start_before_database_and_service) ... ok
+test_start_defaults_config_port_and_stop_cleanly (test_rag06.LifecycleIsolationTests.test_start_defaults_config_port_and_stop_cleanly) ... ok
+test_two_instances_isolated_data_and_ports (test_rag06.LifecycleIsolationTests.test_two_instances_isolated_data_and_ports) ... ok
+test_alerts_sorted_by_severity (test_rag06.ObserverHealthTests.test_alerts_sorted_by_severity) ... ok
+test_e1_active_lock_is_not_an_alert (test_rag06.ObserverHealthTests.test_e1_active_lock_is_not_an_alert) ... ok
+test_e1_stale_lock (test_rag06.ObserverHealthTests.test_e1_stale_lock) ... ok
+test_e1_unknown_lock_cross_host (test_rag06.ObserverHealthTests.test_e1_unknown_lock_cross_host) ... ok
+test_e1_unknown_lock_malformed_payload (test_rag06.ObserverHealthTests.test_e1_unknown_lock_malformed_payload) ... ok
+test_e2_critical_after_grace_and_repeated_failures (test_rag06.ObserverHealthTests.test_e2_critical_after_grace_and_repeated_failures) ... ok
+test_e2_critical_for_stale_serving_owner (test_rag06.ObserverHealthTests.test_e2_critical_for_stale_serving_owner) ... ok
+test_e2_never_fires_when_service_legitimately_stopped (test_rag06.ObserverHealthTests.test_e2_never_fires_when_service_legitimately_stopped) ... ok
+test_e2_warning_during_startup_transition (test_rag06.ObserverHealthTests.test_e2_warning_during_startup_transition) ... ok
+test_e2_warning_for_unknown_serving_owner (test_rag06.ObserverHealthTests.test_e2_warning_for_unknown_serving_owner) ... ok
+test_e3_invalid_config_does_not_break_lock_observation (test_rag06.ObserverHealthTests.test_e3_invalid_config_does_not_break_lock_observation) ... ok
+test_e3_invalid_configuration (test_rag06.ObserverHealthTests.test_e3_invalid_configuration) ... ok
+test_e4_missing_marker_needs_adoption (test_rag06.ObserverHealthTests.test_e4_missing_marker_needs_adoption) ... ok
+test_e4_ownership_mismatch (test_rag06.ObserverHealthTests.test_e4_ownership_mismatch) ... ok
+test_e4_partial_state_storage_without_manifest (test_rag06.ObserverHealthTests.test_e4_partial_state_storage_without_manifest) ... ok
+test_e4_unreadable_manifest (test_rag06.ObserverHealthTests.test_e4_unreadable_manifest) ... ok
+test_e5_rebuild_required_on_embedding_mismatch (test_rag06.ObserverHealthTests.test_e5_rebuild_required_on_embedding_mismatch) ... ok
+test_e5_reindex_required_on_chunking_change (test_rag06.ObserverHealthTests.test_e5_reindex_required_on_chunking_change) ... ok
+test_e6_pending_changes (test_rag06.ObserverHealthTests.test_e6_pending_changes) ... ok
+test_e6_same_path_replacement_not_detected (test_rag06.ObserverHealthTests.test_e6_same_path_replacement_not_detected) ... ok
+test_e7_interrupted_rebuild_evidence (test_rag06.ObserverHealthTests.test_e7_interrupted_rebuild_evidence) ... ok
+test_healthy_offline_instance (test_rag06.ObserverHealthTests.test_healthy_offline_instance) ... ok
+test_healthy_serving_with_reachable_endpoint (test_rag06.ObserverHealthTests.test_healthy_serving_with_reachable_endpoint) ... ok
+test_no_false_criticals_during_routine_maintenance (test_rag06.ObserverHealthTests.test_no_false_criticals_during_routine_maintenance) ... ok
+test_process_details_expose_missing_fields (test_rag06.ObserverHealthTests.test_process_details_expose_missing_fields) ... ok
+test_real_probe_against_closed_port_is_bounded (test_rag06.ObserverHealthTests.test_real_probe_against_closed_port_is_bounded) ... /home/stvnpham/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
+  self.gen = func(*args, **kwds)
+ok
+test_seven_categories_always_reported (test_rag06.ObserverHealthTests.test_seven_categories_always_reported) ... ok
+test_timestamps_on_all_observations (test_rag06.ObserverHealthTests.test_timestamps_on_all_observations) ... ok
+test_uninitialized_bundle_is_informational (test_rag06.ObserverHealthTests.test_uninitialized_bundle_is_informational) ... ok
+test_app_served_from_package (test_rag06.PackagingTests.test_app_served_from_package) ... ok
+test_assets_packaged_in_wheel (test_rag06.PackagingTests.test_assets_packaged_in_wheel) ... ok
+test_dashboard_never_in_maintenance_status_output (test_rag06.ReadOnlyPreservationTests.test_dashboard_never_in_maintenance_status_output)
+The existing status command must not mention or hold the ... ok
+test_frontend_renders_data_not_markup (test_rag06.ReadOnlyPreservationTests.test_frontend_renders_data_not_markup)
+Static guarantee: the shipped JS never assigns innerHTML, so all ... ok
+test_http_surface_is_bounded (test_rag06.ReadOnlyPreservationTests.test_http_surface_is_bounded) ... ok
+test_no_forbidden_backend_calls (test_rag06.ReadOnlyPreservationTests.test_no_forbidden_backend_calls) ... ok
+test_state_untouched_on_uninitialized_and_invalid_config (test_rag06.ReadOnlyPreservationTests.test_state_untouched_on_uninitialized_and_invalid_config) ... ok
+test_state_untouched_while_maintenance_locked (test_rag06.ReadOnlyPreservationTests.test_state_untouched_while_maintenance_locked) ... ok
+test_state_untouched_while_serving (test_rag06.ReadOnlyPreservationTests.test_state_untouched_while_serving) ... ok
+test_untrusted_filenames_carried_as_data (test_rag06.ReadOnlyPreservationTests.test_untrusted_filenames_carried_as_data) ... ok
+test_explicit_refresh_forces_full_cycle (test_rag06.SchedulingTests.test_explicit_refresh_forces_full_cycle) ... ok
+test_inventory_cached_between_requests (test_rag06.SchedulingTests.test_inventory_cached_between_requests) ... ok
+test_lock_diagnosis_failure_backs_off (test_rag06.SchedulingTests.test_lock_diagnosis_failure_backs_off) ... ok
+test_lock_polls_every_five_seconds (test_rag06.SchedulingTests.test_lock_polls_every_five_seconds) ... ok
+test_maintenance_defers_inventory (test_rag06.SchedulingTests.test_maintenance_defers_inventory) ... ok
+test_manifest_change_refreshes_inventory (test_rag06.SchedulingTests.test_manifest_change_refreshes_inventory) ... ok
+test_metadata_reload_only_on_change (test_rag06.SchedulingTests.test_metadata_reload_only_on_change) ... ok
+test_no_work_when_nothing_due (test_rag06.SchedulingTests.test_no_work_when_nothing_due) ... ok
+test_probe_every_fifteen_seconds_only_when_serving_expected (test_rag06.SchedulingTests.test_probe_every_fifteen_seconds_only_when_serving_expected) ... ok
+test_probe_failure_counting_and_recovery (test_rag06.SchedulingTests.test_probe_failure_counting_and_recovery) ... ok
+test_refresh_coalesced_within_min_interval (test_rag06.SchedulingTests.test_refresh_coalesced_within_min_interval) ... ok
+test_refresh_timeout_reports_pending (test_rag06.SchedulingTests.test_refresh_timeout_reports_pending) ... ok
+test_refresh_waits_for_worker_cycle (test_rag06.SchedulingTests.test_refresh_waits_for_worker_cycle) ... ok
+test_shared_cache_across_sessions (test_rag06.SchedulingTests.test_shared_cache_across_sessions) ... ok
+
+----------------------------------------------------------------------
+Ran 84 tests in 48.098s
+
+OK
