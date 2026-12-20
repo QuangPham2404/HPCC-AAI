@@ -7,14 +7,14 @@ HAAI gives your AI agent access to the cluster's indexed documentation, so it ca
 You need:
 
 - Authorized SSH access to the cluster.
-- A working agent harness that supports remote MCP servers using Streamable HTTP. This guide uses OpenCode as the reference harness.
+- A working agent harness that supports remote MCP servers using Streamable HTTP. This guide covers OpenCode, Codex CLI and Claude Code. Choose whichever you already use.
 - The SSH destination, service port and MCP endpoint path supplied by your administrator.
 
 The examples use the PRACE SSH alias `prace-login` and the default HAAI endpoint (port 8000, path `/mcp`). Replace these with the details provided for your cluster.
 
 ### 1.1 Connect to HAAI
 
-On the workstation where your agent runs, open a terminal:
+On the workstation/environment where your agent runs (for example, WSL if the harness runs in WSL), open a terminal:
 
 ```bash
 # Forward a local port to the HAAI service on the cluster.
@@ -27,9 +27,13 @@ Your agent can now reach the remote service at `http://127.0.0.1:8000/mcp` throu
 
 If local port 8000 is already in use, pick a free local port (for example, 8001) and change the **first** port in the forwarding command and the URL in the next step. Keep the remote port and endpoint path as supplied by your administrator.
 
-### 1.2 Register the MCP server with OpenCode
+### 1.2 Register the MCP server with your agent harness
 
-In your existing OpenCode configuration, either the project's `opencode.json` or your user configuration at `~/.config/opencode/opencode.json` (Linux/WSL), add:
+Choose one of the following options. No separate HAAI installation is required on your workstation. Keep the SSH tunnel running, and use the same forwarded URL in each harness.
+
+#### Option A — OpenCode
+
+In OpenCode 1.x, add the following to your existing project's `opencode.json` or your user configuration at `~/.config/opencode/opencode.json` (Linux/WSL):
 
 ```json
 {
@@ -43,29 +47,70 @@ In your existing OpenCode configuration, either the project's `opencode.json` or
 }
 ```
 
-If you already have a configuration file, merge this entry into its existing `mcp` section instead of replacing the file. Save it and restart OpenCode.
+Merge the entry into the existing `mcp` section; do not overwrite unrelated settings. Save and restart OpenCode. This configuration layout was verified with OpenCode 1.18.35 during RAG-05.
 
-For another compatible agent harness, register the same local forwarded URL as a remote Streamable HTTP MCP server using that harness's configuration instructions.
+If using OpenCode V2, its MCP configuration layout differs; use the V2 registration command instead (from your project directory):
 
-### 1.3 Verify your connection
+```bash
+opencode mcp add haai-rag-prace --url http://127.0.0.1:8000/mcp
+```
 
-With the SSH tunnel still running, use a second local terminal:
+Add `--global` to the V2 command if you want it available in every project. See the [OpenCode MCP documentation](https://opencode.ai/docs/mcp-servers/) for version-specific options.
+
+Verify and launch:
 
 ```bash
 opencode mcp list
-```
-
-Confirm that `haai-rag-prace` is connected. Launch OpenCode normally from your project:
-
-```bash
 opencode
 ```
+
+Confirm that the server is connected and available to the agent.
+
+#### Option B — Codex CLI
+
+Run these commands from your local terminal:
+
+```bash
+# Register the remote MCP endpoint (one-time setup).
+codex mcp add haai-rag-prace --url http://127.0.0.1:8000/mcp
+
+# Check the registration and launch Codex in your project.
+codex mcp list
+codex
+```
+
+The CLI normally saves the registration in your user-level Codex configuration (`~/.codex/config.toml`). If Codex is already running, restart it after adding the server. Inside the session, use `/mcp` (where available) to inspect MCP tools and check for connection errors. Registration alone is not proof of a working connection: perform Section 1.3.
+
+Source: [Codex MCP documentation](https://developers.openai.com/codex/mcp).
+
+#### Option C — Claude Code
+
+Run these commands from your local terminal:
+
+```bash
+# Register the remote HTTP MCP server for your user account.
+claude mcp add --transport http haai-rag-prace --scope user http://127.0.0.1:8000/mcp
+
+# Check the registration/connection and launch Claude Code.
+claude mcp list
+claude
+```
+
+The `--scope user` option makes the server available to your account across projects. Omit it if you only want to register the server for the current project's local scope. Restart any existing Claude Code session. Use `/mcp` in the session to inspect connection status and available tools.
+
+Source: [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp).
+
+For all three harnesses, PoC 1 has no separate HAAI login or API token; access must use the administrator-approved SSH path. Do not expose the service on a public interface. Your normal harness/model-provider setup remains unchanged.
+
+### 1.3 Verify actual retrieval (all harnesses)
+
+Keep the SSH tunnel active, confirm the registered server is available in your chosen harness, and open its agent session. If the harness requests permission to call the expected read-only HAAI tool, review the request before approving it.
 
 Ask the agent:
 
 > Use the HAAI PRACE knowledge base (the retrieve_docs MCP tool) to find the instructions for requesting a GPU on this cluster. Show the source documents you used. If nothing relevant is found, tell me.
 
-Use a question about a topic known to be covered in your cluster's documentation. A successful connection means the agent can discover the retrieval tool; the test question verifies that the agent actually uses it. Check the tool call/results and the relevance of the cited documents.
+Use a question about a topic known to be covered in your cluster's documentation. A successful connection means the agent can discover the retrieval tool; the test question verifies that the agent actually uses it. Check the tool call/results and the relevance of the cited documents. The harness may show a qualified tool name containing `retrieve_docs`. A configured or connected entry alone is not a successful retrieval test. Each of the three harnesses should be tested independently during PoC acceptance.
 
 ## 2. Daily usage
 
