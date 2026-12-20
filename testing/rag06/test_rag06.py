@@ -104,7 +104,8 @@ def run_cli(*args: str, timeout: float = 300.0) -> subprocess.CompletedProcess:
 def lock_payload(kind: str = SERVING_KIND, host: str | None = None,
                  pid: int | None = None, process_start=None,
                  command: str = "serve", pid_ns: int | None = None,
-                 boot_id: str | None = None, include_identity: bool = True) -> dict:
+                 boot_id: str | None = None, include_identity: bool = True,
+                 started: str = "2026-12-19T00:00:00+00:00") -> dict:
     payload = {
         "kind": kind,
         "host": host if host is not None else socket.gethostname(),
@@ -113,7 +114,7 @@ def lock_payload(kind: str = SERVING_KIND, host: str | None = None,
             process_start if process_start is not None
             else process_start_ticks(pid if pid is not None else os.getpid())
         ),
-        "started": "2026-12-19T00:00:00+00:00",
+        "started": started,
         "command": command,
     }
     if include_identity:
@@ -156,8 +157,17 @@ def probe_ok(url: str) -> dict:
     return {
         "ok": True,
         "detail": "fake probe",
-        "server_name": "haai-rag:fixture",
+        "server_name": "haai-rag:alpha",
         "tools": ["retrieve_docs"],
+    }
+
+
+def probe_foreign(url: str) -> dict:
+    return {
+        "ok": True,
+        "detail": "fake probe",
+        "server_name": "other-service:unrelated",
+        "tools": ["admin_write", "retrieve_docs"],
     }
 
 
@@ -335,8 +345,9 @@ class ObserverHealthTests(unittest.TestCase):
         self.assertEqual(payload["operational"]["mode"]["mode"], "serving")
         mcp = payload["operational"]["mcp"]
         self.assertEqual(mcp["status"], "reachable")
-        self.assertEqual(mcp["server_name"], "haai-rag:fixture")
+        self.assertEqual(mcp["server_name"], "haai-rag:alpha")
         self.assertEqual(mcp["tools"], ["retrieve_docs"])
+        self.assertTrue(mcp["instance_verified"])
         self.assertEqual(payload["overall"]["status"], "ok")
 
     def test_e1_active_lock_is_not_an_alert(self):
@@ -378,7 +389,10 @@ class ObserverHealthTests(unittest.TestCase):
         self.assertEqual(alert["severity"], "warning")
         self.assertIn("starting", alert["detail"])
 
-    def test_e2_critical_after_grace_and_repeated_failures(self):
+    def test_e2_active_owner_endpoint_failure_is_warning_not_critical(self):
+        # even after the startup grace and repeated failures, an unreachable
+        # CONFIGURED endpoint is not a verified service failure while the
+        # actual endpoint of the live owner is unknown (CLI overrides)
         write_lock(
             self.bundle, lock_payload(kind=SERVING_KIND), age_seconds=STARTUP_GRACE_SECONDS + 60
         )
@@ -386,13 +400,18 @@ class ObserverHealthTests(unittest.TestCase):
         observer.tick()
         clock.advance(PROBE_INTERVAL_SECONDS)
         observer.tick()
+        clock.advance(PROBE_INTERVAL_SECONDS)
+        observer.tick()
         payload = observer.health_payload()
         alert = active_alerts(payload)["E2"]
-        self.assertEqual(alert["severity"], "critical")
+        self.assertEqual(alert["severity"], "warning")
+        self.assertIn("not a verified service failure", alert["detail"])
         self.assertIn("--host/--port", alert["detail"])  # override ambiguity
-        self.assertEqual(payload["overall"]["status"], "critical")
+        self.assertEqual(payload["overall"]["status"], "warning")
 
     def test_e2_critical_for_stale_serving_owner(self):
+        # the owner is reliably confirmed gone: the expected service is
+        # verifiably down regardless of which endpoint it was serving on
         write_lock(
             self.bundle,
             lock_payload(kind=SERVING_KIND, pid=dead_pid(), process_start=1),
@@ -404,6 +423,7 @@ class ObserverHealthTests(unittest.TestCase):
         alerts = active_alerts(payload)
         self.assertEqual(alerts["E2"]["severity"], "critical")
         self.assertEqual(alerts["E1"]["severity"], "warning")
+        self.assertIn("confirmed gone", alerts["E2"]["detail"])
 
     def test_e2_warning_for_unknown_serving_owner(self):
         write_lock(
@@ -414,7 +434,7 @@ class ObserverHealthTests(unittest.TestCase):
         payload = observer.health_payload()
         alerts = active_alerts(payload)
         self.assertEqual(alerts["E2"]["severity"], "warning")
-        self.assertIn("cannot be verified", alerts["E2"]["detail"])
+        self.assertIn("not verified available", alerts["E2"]["detail"])
 
     def test_e2_never_fires_when_service_legitimately_stopped(self):
         payload = self.observe()
@@ -702,8 +722,12 @@ class InventoryTests(unittest.TestCase):
         shutil.rmtree(self.bundle / "docs")
         payload = self.documents()
         self.assertEqual(payload["inventory"]["status"], "unavailable")
-        self.assertIn("cannot be inspected", payload["inventory"]["detail"])
+        self.assertIn("documents directory not found", payload["inventory"]["detail"])
         self.assertEqual(payload["inventory"]["documents"], [])
+        # an unavailable inventory is never presented as "no pending changes"
+        cats = categories(self.observer.health_payload())
+        self.assertFalse(cats["E6"]["active"])
+        self.assertIn("unavailable", cats["E6"]["detail"])
 
     def test_missing_manifest_shows_not_initialized(self):
         (self.bundle / "manifest.json").unlink()
@@ -980,7 +1004,8 @@ class SchedulingTests(unittest.TestCase):
             observer.tick()
         self.assertEqual(calls["count"], 3)  # t=0,5,10 — no hot retry loop
         payload = observer.health_payload()
-        self.assertEqual(payload["lock"]["status"], "unknown")
+        self.assertEqual(payload["lock"]["status"], "failed")
+        self.assertEqual(payload["lock"]["state"], "unknown")
         self.assertIn("simulated diagnostic failure", payload["lock"]["detail"])
 
     def test_maintenance_defers_inventory(self):
@@ -1029,6 +1054,440 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual(
             payload["manifest"]["documents"], before["manifest"]["documents"] + 1
         )
+
+
+# ================================================== project-lead review follow-up
+
+
+class ReviewFollowupTests(unittest.TestCase):
+    """Deterministic regressions for the four review findings F1–F4.
+
+    F1: a staging manifest during a *verified active* rebuild is not
+        interruption evidence; transient integrity observations during
+        active maintenance are transitional/deferred and re-evaluated after
+        completion; genuine evidence that outlives its operation stays
+        critical.
+    F2: cached endpoint observations go stale when the serving owner stops,
+        changes or becomes unverifiable; configured-endpoint reachability is
+        distinguished from verified availability of this instance; CLI
+        overrides never produce a false critical; an unrelated responder is
+        never presented as this instance.
+    F3: diagnostic failures are contained, explicitly failed/unknown, never
+        a successful verdict, and never terminate the monitoring worker.
+    F4: a stale inventory is never reported as a verified absence of
+        pending changes; last-known results are preserved and labelled.
+    """
+
+    def setUp(self):
+        self.bundle = copy_fixture("cluster_alpha")
+        build(self.bundle)
+        self.observer, self.clock = make_observer(self.bundle)
+        self.patchers = []
+
+    def tearDown(self):
+        for patcher in self.patchers:
+            patcher.stop()
+
+    def observe(self, advance=LOCK_POLL_SECONDS + 0.1):
+        self.clock.advance(advance)
+        self.observer.tick()
+        return self.observer.health_payload()
+
+    def refresh(self, advance=LOCK_POLL_SECONDS + 0.1):
+        """Force a full observation cycle (explicit refresh semantics)."""
+
+        self.clock.advance(advance)
+
+        def delayed_tick():
+            time.sleep(0.15)
+            self.observer.tick()
+
+        thread = threading.Thread(target=delayed_tick)
+        thread.start()
+        result = self.observer.request_refresh(timeout=5.0)
+        thread.join()
+        self.assertTrue(result["refreshed"])
+        return self.observer.health_payload()
+
+    def interrupted(self, payload):
+        return {
+            row["name"]: row for row in payload["checks"]
+        }["Interrupted maintenance"]
+
+    # ------------------------------------------------------------- F1 tests
+
+    def test_active_rebuild_staging_manifest_is_not_interruption(self):
+        staging = self.bundle / "manifest.json.rebuild-tmp"
+        staging.write_text("{}")
+        with maintenance_lock(self.bundle, command="rebuild"):
+            payload = self.observe()
+            section = payload["interrupted_maintenance"]
+            self.assertEqual(section["status"], "in_progress")
+            cats = categories(payload)
+            self.assertFalse(cats["E7"]["active"])
+            self.assertNotEqual(payload["overall"]["status"], "critical")
+        # the rebuild never committed: once maintenance has stopped, the
+        # leftover staging manifest IS genuine interrupted-maintenance evidence
+        payload = self.observe()
+        self.assertEqual(payload["interrupted_maintenance"]["status"], "evidence")
+        self.assertEqual(active_alerts(payload)["E7"]["severity"], "critical")
+
+    def test_completed_rebuild_clears_interruption_evidence(self):
+        staging = self.bundle / "manifest.json.rebuild-tmp"
+        with maintenance_lock(self.bundle, command="rebuild"):
+            staging.write_text("{}")
+            self.observe()
+            staging.unlink()  # committed before the operation ends
+        payload = self.observe()
+        self.assertEqual(payload["interrupted_maintenance"]["status"], "no_evidence")
+        cats = categories(payload)
+        self.assertFalse(cats["E7"]["active"])
+
+    def test_staging_manifest_under_other_active_maintenance_is_unverified(self):
+        (self.bundle / "manifest.json.rebuild-tmp").write_text("{}")
+        with maintenance_lock(self.bundle, command="sync"):
+            payload = self.observe()
+            section = payload["interrupted_maintenance"]
+            self.assertEqual(section["status"], "unverified")
+            cats = categories(payload)
+            self.assertFalse(cats["E7"]["active"])
+            self.assertIn("suspected", cats["E7"]["detail"])
+
+    def test_staging_manifest_under_unknown_maintenance_owner_is_unverified(self):
+        (self.bundle / "manifest.json.rebuild-tmp").write_text("{}")
+        write_lock(
+            self.bundle,
+            lock_payload(kind=MAINTENANCE_KIND, command="rebuild", host="login-2"),
+        )
+        payload = self.observe()
+        section = payload["interrupted_maintenance"]
+        self.assertEqual(section["status"], "unverified")
+        self.assertFalse(categories(payload)["E7"]["active"])
+
+    def test_staging_manifest_with_dead_maintenance_owner_is_evidence(self):
+        (self.bundle / "manifest.json.rebuild-tmp").write_text("{}")
+        write_lock(
+            self.bundle,
+            lock_payload(
+                kind=MAINTENANCE_KIND,
+                command="rebuild",
+                pid=dead_pid(),
+                process_start=1,
+            ),
+            age_seconds=900,
+        )
+        payload = self.observe()
+        self.assertEqual(payload["interrupted_maintenance"]["status"], "evidence")
+        self.assertEqual(active_alerts(payload)["E7"]["severity"], "critical")
+
+    def test_transient_storage_absence_during_maintenance_is_not_e4(self):
+        storage = self.bundle / "chroma_data"
+        aside = self.bundle / "chroma_data.midswap"
+        with maintenance_lock(self.bundle, command="rebuild"):
+            storage.rename(aside)  # mid-swap window of a real rebuild
+            try:
+                payload = self.observe()
+                self.assertEqual(payload["ownership"]["status"], "transitional")
+                cats = categories(payload)
+                self.assertFalse(cats["E4"]["active"])
+                self.assertEqual(payload["operational"]["database"]["initialized"], "unknown")
+            finally:
+                aside.rename(storage)
+        payload = self.observe()
+        self.assertEqual(payload["ownership"]["status"], "verified")
+
+    def test_missing_manifest_during_active_build_is_transitional(self):
+        manifest = self.bundle / "manifest.json"
+        data = manifest.read_text()
+        manifest.unlink()
+        with maintenance_lock(self.bundle, command="build"):
+            payload = self.observe()
+            self.assertEqual(payload["manifest"]["status"], "transitional")
+            cats = categories(payload)
+            self.assertFalse(cats["E4"]["active"])
+        manifest.write_text(data)
+        payload = self.observe()
+        self.assertEqual(payload["manifest"]["status"], "ok")
+
+    def test_e5_suppressed_during_active_maintenance(self):
+        (self.bundle / "config.yaml").write_text(
+            "name: alpha\ningestion:\n  chunking:\n    size: 500\n"
+        )
+        with maintenance_lock(self.bundle, command="rebuild"):
+            payload = self.observe()
+            self.assertEqual(payload["compatibility"]["status"], "deferred")
+            cats = categories(payload)
+            self.assertFalse(cats["E5"]["active"])
+        # maintenance completed with the config change unapplied: the
+        # incompatibility is reported again
+        payload = self.observe()
+        self.assertEqual(payload["compatibility"]["status"], "reindex_required")
+        self.assertTrue(active_alerts(payload)["E5"]["active"])
+
+    # ------------------------------------------------------------- F2 tests
+
+    def test_endpoint_observation_stale_when_service_stops(self):
+        write_lock(self.bundle, lock_payload(kind=SERVING_KIND))
+        payload = self.observe()
+        self.assertEqual(payload["operational"]["mcp"]["status"], "reachable")
+        lock_path(self.bundle).unlink()  # graceful stop: lock released
+        payload = self.observe()
+        mcp = payload["operational"]["mcp"]
+        self.assertEqual(mcp["status"], "stale")
+        self.assertIn("stale", mcp["detail"])
+        self.assertFalse(mcp["instance_verified"])
+        cats = categories(payload)
+        self.assertFalse(cats["E2"]["active"])  # a stop is not a fault
+        self.assertEqual(payload["operational"]["mode"]["mode"], "unlocked")
+        self.assertEqual(payload["overall"]["status"], "ok")
+
+    def test_endpoint_observation_stale_when_owner_replaced(self):
+        write_lock(self.bundle, lock_payload(kind=SERVING_KIND))
+        payload = self.observe()
+        self.assertEqual(payload["operational"]["mcp"]["status"], "reachable")
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        try:
+            write_lock(
+                self.bundle,
+                lock_payload(
+                    kind=SERVING_KIND,
+                    pid=other.pid,
+                    process_start=process_start_ticks(other.pid),
+                    started="2026-12-20T01:00:00+00:00",
+                ),
+            )
+            payload = self.observe()
+            mcp = payload["operational"]["mcp"]
+            self.assertEqual(mcp["status"], "stale")
+            self.assertIn("owner changed", mcp["stale_reason"])
+            self.assertFalse(mcp["instance_verified"])
+            # the cached observation of the previous owner is not counted
+            # as availability of the new one
+            self.assertFalse(categories(payload)["E2"]["active"] is False and mcp["instance_verified"])
+            # the next scheduled probe re-establishes it under the new owner
+            payload = self.observe(advance=PROBE_INTERVAL_SECONDS + 0.1)
+            mcp = payload["operational"]["mcp"]
+            self.assertEqual(mcp["status"], "reachable")
+            self.assertTrue(mcp["instance_verified"])
+        finally:
+            other.kill()
+            other.wait(timeout=10)
+
+    def test_endpoint_observation_stale_when_owner_unverifiable(self):
+        write_lock(self.bundle, lock_payload(kind=SERVING_KIND))
+        payload = self.observe()
+        self.assertEqual(payload["operational"]["mcp"]["status"], "reachable")
+        write_lock(
+            self.bundle, lock_payload(kind=SERVING_KIND, host="login-2")
+        )
+        payload = self.observe()
+        mcp = payload["operational"]["mcp"]
+        self.assertEqual(mcp["status"], "stale")
+        self.assertFalse(mcp["instance_verified"])
+
+    def test_unrelated_responder_is_not_verified_availability(self):
+        write_lock(self.bundle, lock_payload(kind=SERVING_KIND))
+        observer, clock = make_observer(self.bundle, probe=probe_foreign)
+        observer.tick()
+        payload = observer.health_payload()
+        mcp = payload["operational"]["mcp"]
+        self.assertEqual(mcp["status"], "unverified_responder")
+        self.assertFalse(mcp["instance_verified"])
+        self.assertIn("does not identify as this instance", mcp["detail"])
+        alert = active_alerts(payload)["E2"]
+        self.assertEqual(alert["severity"], "warning")  # not a verified failure
+        self.assertFalse(alert["severity"] == "critical")
+
+    def test_wrong_toolset_responder_is_not_verified_availability(self):
+        write_lock(self.bundle, lock_payload(kind=SERVING_KIND))
+
+        def probe_wrong_tools(url):
+            return {
+                "ok": True,
+                "detail": "fake probe",
+                "server_name": "haai-rag:alpha",
+                "tools": ["retrieve_docs", "admin_tool"],
+            }
+
+        observer, _ = make_observer(self.bundle, probe=probe_wrong_tools)
+        observer.tick()
+        payload = observer.health_payload()
+        mcp = payload["operational"]["mcp"]
+        self.assertEqual(mcp["status"], "unverified_responder")
+        self.assertFalse(mcp["instance_verified"])
+
+    # ------------------------------------------------------------- F3 tests
+
+    def test_lock_diagnostic_failure_is_not_ok_and_recovers(self):
+        import haai_rag.dashboard as dashboard
+
+        self.observe()  # healthy baseline
+        calls = {"count": 0}
+
+        def failing_diagnose(bundle):
+            calls["count"] += 1
+            raise RuntimeError("simulated diagnostic failure")
+
+        patcher = mock.patch.object(dashboard, "diagnose_lock", failing_diagnose)
+        self.patchers.append(patcher)
+        patcher.start()
+        payload = self.observe()
+        self.assertEqual(payload["lock"]["status"], "failed")
+        self.assertEqual(payload["lock"]["state"], "unknown")
+        cats = categories(payload)
+        self.assertTrue(cats["E1"]["active"])  # unknown lock, not silent OK
+        self.assertIn(payload["overall"]["status"], ("unknown", "warning"))
+        self.assertNotEqual(payload["overall"]["status"], "ok")
+        checks = {row["name"]: row for row in payload["checks"]}
+        self.assertEqual(checks["Lock diagnosis"]["status"], "failed")
+        self.assertTrue(payload["diagnostics"]["recent_failures"])
+        patcher.stop()
+        # recovery on the next cycle
+        payload = self.observe()
+        self.assertEqual(payload["lock"]["state"], "unlocked")
+        self.assertEqual(payload["overall"]["status"], "ok")
+
+    def test_worker_survives_diagnostic_failures(self):
+        import haai_rag.dashboard as dashboard
+
+        self.observer.start()
+        try:
+            with mock.patch.object(
+                dashboard, "diagnose_lock", side_effect=RuntimeError("boom")
+            ):
+                self.clock.advance(60)
+                time.sleep(1.5)  # worker ticks at 0.5 s cadence
+                self.assertTrue(self.observer._worker.is_alive())
+                payload = self.observer.health_payload()
+                self.assertEqual(payload["lock"]["status"], "failed")
+                self.assertNotEqual(payload["overall"]["status"], "ok")
+            # the failure clears and monitoring continues
+            self.clock.advance(60)
+            time.sleep(1.5)
+            self.assertTrue(self.observer._worker.is_alive())
+            payload = self.observer.health_payload()
+            self.assertEqual(payload["overall"]["status"], "ok")
+            self.assertTrue(payload["diagnostics"]["monitoring_active"])
+        finally:
+            self.observer.stop()
+
+    def test_worker_survives_config_loader_crash(self):
+        import haai_rag.dashboard as dashboard
+
+        self.observer.start()
+        try:
+            with mock.patch.object(
+                dashboard, "load_config", side_effect=ValueError("loader crash")
+            ):
+                self.clock.advance(60)
+                time.sleep(1.5)
+                self.assertTrue(self.observer._worker.is_alive())
+                payload = self.observer.health_payload()
+                self.assertEqual(payload["config"]["status"], "failed")
+                self.assertIn(payload["overall"]["status"], ("unknown", "critical", "warning"))
+                self.assertNotEqual(payload["overall"]["status"], "ok")
+            # automatic retry after the failure clears
+            self.clock.advance(60)
+            time.sleep(1.5)
+            payload = self.observer.health_payload()
+            self.assertEqual(payload["config"]["status"], "ok")
+            self.assertEqual(payload["overall"]["status"], "ok")
+        finally:
+            self.observer.stop()
+
+    def test_worker_survives_malformed_manifest_metadata(self):
+        manifest = self.bundle / "manifest.json"
+        original = manifest.read_text()
+        self.observer.start()
+        try:
+            manifest.write_text("{ malformed")
+            self.clock.advance(60)
+            time.sleep(1.5)
+            self.assertTrue(self.observer._worker.is_alive())
+            payload = self.observer.health_payload()
+            self.assertEqual(payload["manifest"]["status"], "unreadable")
+            self.assertEqual(active_alerts(payload)["E4"]["severity"], "critical")
+            # repeated observations keep working (no worker death)
+            self.clock.advance(60)
+            time.sleep(1.5)
+            self.assertTrue(self.observer._worker.is_alive())
+            # repair (administrator restores the manifest): the observation
+            # recovers on the next change-triggered reload
+            manifest.write_text(original)
+            self.clock.advance(60)
+            time.sleep(1.5)
+            payload = self.observer.health_payload()
+            self.assertEqual(payload["manifest"]["status"], "ok")
+            self.assertEqual(payload["overall"]["status"], "ok")
+        finally:
+            self.observer.stop()
+
+    def test_discovery_failure_is_failed_not_empty(self):
+        import haai_rag.dashboard as dashboard
+
+        self.observer.ensure_inventory()
+        self.assertEqual(self.observer.snapshot()["inventory"]["status"], "ok")
+        with mock.patch.object(
+            dashboard, "discover_documents", side_effect=ValueError("walk crash")
+        ):
+            payload = self.refresh()
+            inventory = payload["inventory"]
+            self.assertEqual(inventory["status"], "failed")
+            cats = categories(payload)
+            self.assertFalse(cats["E6"]["active"])
+            self.assertIn("unverified", cats["E6"]["detail"])
+            self.assertIn("failed", cats["E6"]["detail"])
+        payload = self.refresh()
+        self.assertEqual(payload["inventory"]["status"], "ok")
+
+    # ------------------------------------------------------------- F4 tests
+
+    def test_stale_inventory_preserves_last_known_pending_changes(self):
+        (self.bundle / "docs" / "added.txt").write_text("added")
+        (self.bundle / "docs" / "quick_reference.txt").unlink()
+        self.observer.ensure_inventory()
+        payload = self.observer.health_payload()
+        alert = active_alerts(payload)["E6"]
+        self.assertEqual(alert["severity"], "warning")
+        self.assertNotIn("last known", alert["detail"])  # verified observation
+        with maintenance_lock(self.bundle, command="sync"):
+            payload = self.observe()
+            inventory = payload["inventory"]
+            self.assertTrue(inventory["stale"])
+            alert = active_alerts(payload)["E6"]
+            # last-known result preserved and clearly labelled — never
+            # reported as "no pending path changes"
+            self.assertEqual(alert["severity"], "warning")
+            self.assertIn("last known", alert["detail"])
+            self.assertIn("stale observation", alert["detail"])
+            self.assertIn("added.txt", alert["detail"])
+            self.assertNotIn("No pending", alert["detail"])
+        # maintenance done, nothing synced: fresh verification of the
+        # still-pending changes
+        payload = self.observe()
+        alert = active_alerts(payload)["E6"]
+        self.assertEqual(alert["severity"], "warning")
+        self.assertNotIn("last known", alert["detail"])
+
+    def test_stale_inventory_without_pending_is_unverified_not_absent(self):
+        self.observer.ensure_inventory()
+        with maintenance_lock(self.bundle, command="sync"):
+            payload = self.observe()
+            self.assertTrue(payload["inventory"]["stale"])
+            cats = categories(payload)
+            self.assertFalse(cats["E6"]["active"])
+            self.assertIn("unverified", cats["E6"]["detail"])
+            self.assertIn("stale", cats["E6"]["detail"])
+            self.assertNotIn("verified against the current manifest", cats["E6"]["detail"])
+
+    def test_unavailable_inventory_is_not_no_pending_changes(self):
+        shutil.rmtree(self.bundle / "docs")
+        payload = self.observe()
+        cats = categories(payload)
+        self.assertFalse(cats["E6"]["active"])
+        detail = cats["E6"]["detail"]
+        self.assertIn("unavailable", detail)
+        self.assertNotIn("no pending path changes (verified", detail)
 
 
 # ====================================================================== DB-AC4

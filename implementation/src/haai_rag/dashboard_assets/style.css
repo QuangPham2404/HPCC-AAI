@@ -94,6 +94,7 @@ main { padding: 16px 20px 8px; max-width: 1280px; }
 .badge.info    { background: var(--chip-info-bg); color: var(--info); }
 .badge.warning { background: var(--chip-warn-bg); color: var(--warning); }
 .badge.critical{ background: var(--chip-crit-bg); color: var(--critical); }
+.badge.failed  { background: #f3e3e3; color: #7c1d1d; }
 .badge.unknown, .badge.not_verified { background: var(--chip-unk-bg); color: var(--unknown); }
 .badge.subtle  { background: var(--chip-unk-bg); color: var(--muted); font-weight: 500; }
 

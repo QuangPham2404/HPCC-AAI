@@ -22,7 +22,24 @@ functions and structured diagnostic results directly:
   readiness check uses (``manifest.json.rebuild-tmp``);
 - MCP reachability: a bounded, loopback-only protocol check that initializes
   a client session and discovers the advertised tools, then disconnects
-  cleanly — it never calls ``retrieve_docs``.
+  cleanly — it never calls ``retrieve_docs``. The responder must identify
+  as this instance (``haai-rag:<name>`` advertising exactly
+  ``retrieve_docs``) before availability is reported as verified; cached
+  endpoint observations are marked stale when the serving owner stops,
+  changes or becomes unverifiable, and an unreachable *configured* endpoint
+  is never presented as a verified service failure (the actual endpoint of
+  a CLI-overridden process is not observable).
+
+Failure handling (project-lead review follow-up): every observation step is
+contained — a failed diagnostic is recorded (bounded diagnostics list),
+explicitly represented as failed/unknown and retried; it never terminates
+the monitoring worker and never contributes to a successful health verdict.
+During verified active maintenance, transitional file states (the rebuild
+staging manifest, a swapped-away storage directory, a not-yet-committed
+manifest, in-flight indexing changes) are reported as transitional/deferred
+rather than integrity alerts, and are re-evaluated when maintenance
+completes; interruption evidence that outlives its operation remains
+critical.
 
 Observation scheduling (RAG-DASHBOARD-DESIGN.md §4): lock/owner polling
 every 5 s; MCP reachability every 15 s while serving is expected; config and
@@ -40,6 +57,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -51,13 +69,14 @@ from .config import (
     Config,
     load_config,
 )
-from .errors import ConfigError, HaaiRagError
+from .errors import ConfigError, HaaiRagError, IngestError
 from .ingest import discover_documents
 from .lockdiag import diagnose_lock
-from .locks import lock_path
+from .locks import MAINTENANCE_KIND, lock_path
 from .maintenance import compare_compatibility
 from .manifest import load_manifest
 from .ownership import describe_ownership, inspect_marker
+from .serve import SERVICE_NAME_PREFIX
 
 STAGING_MANIFEST_SUFFIX = ".rebuild-tmp"
 
@@ -182,6 +201,9 @@ class DashboardObserver:
         self._cycle_clock = -1e12
         self._explicit_refresh_cycle = 0
         self._explicit_refresh_clock = -1e12
+        self._last_cycle_wall: float | None = None
+        self._probe_owner_signature: tuple[Any, ...] | None = None
+        self._failures: deque[dict[str, Any]] = deque(maxlen=5)
 
         self._last_lock_check = -1e12
         self._last_probe = -1e12
@@ -214,6 +236,8 @@ class DashboardObserver:
                 "detail": "not yet observed",
                 "server_name": None,
                 "tools": None,
+                "instance_verified": False,
+                "stale_reason": None,
                 "last_attempt_at": None,
                 "last_success_at": None,
                 "consecutive_failures": 0,
@@ -268,8 +292,53 @@ class DashboardObserver:
 
     def _worker_loop(self) -> None:
         while not self._stop_event.is_set():
-            self.tick()
+            try:
+                self.tick()
+            except Exception as exc:  # the monitoring worker must survive
+                self._record_failure("observer", exc)
             self._stop_event.wait(WORKER_TICK_SECONDS)
+
+    def _guarded(self, section: str, step: Callable[[], Any]) -> Any:
+        """Run one observation step; contain any unexpected failure.
+
+        A failed observation is recorded (bounded diagnostics list) and the
+        monitoring continues — it is never reported as a successful check
+        and it never terminates the worker."""
+
+        try:
+            return step()
+        except Exception as exc:
+            self._record_failure(section, exc)
+            return None
+
+    def _record_failure(self, section: str, exc: Exception) -> None:
+        self._failures.append(
+            {
+                "at": _utc(self._wall()),
+                "section": section,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+        )
+        if section == "lock":
+            self._publish(
+                "lock",
+                self._section(
+                    state="unknown",
+                    status="failed",
+                    path=str(lock_path(self.bundle_dir)),
+                    detail=(
+                        f"the lock diagnosis failed unexpectedly "
+                        f"({type(exc).__name__}: {exc}); it is retried on the "
+                        f"next observation cycle — no lock-state conclusion "
+                        f"can be drawn from this failure"
+                    ),
+                    recommended_action=(
+                        "if this persists, inspect the bundle lock manually "
+                        "with 'haai-rag check-lock --bundle <bundle>'"
+                    ),
+                    observed_at=_utc(self._wall()),
+                ),
+            )
 
     # ------------------------------------------------------------ scheduling
 
@@ -278,7 +347,8 @@ class DashboardObserver:
 
         Serialized by ``_observe_lock``: concurrent ticks (worker thread,
         explicit refresh, first inventory request) never overlap, so at most
-        one observation of each kind runs at a time.
+        one observation of each kind runs at a time. Each step is contained:
+        an unexpected failure is recorded and monitoring continues.
         """
 
         with self._observe_lock:
@@ -297,30 +367,39 @@ class DashboardObserver:
                 self._last_metadata_check = -1e12
                 self._last_probe = -1e12
 
-            lock_changed = self._observe_lock_state(now)
+            lock_changed = bool(
+                self._guarded("lock", lambda: self._observe_lock_state(now))
+            )
             if refresh or now - self._last_metadata_check >= METADATA_POLL_SECONDS:
                 self._last_metadata_check = now
-                state_changed = self._observe_metadata(now, force=refresh)
+                state_changed = bool(
+                    self._guarded(
+                        "metadata", lambda: self._observe_metadata(now, force=refresh)
+                    )
+                )
             else:
                 state_changed = False
             if lock_changed and not refresh:
                 # Re-evaluate manifest-derived state right after a lock
                 # transition (e.g. maintenance completed) even when the
                 # metadata poll is not due yet.
-                state_changed = self._observe_metadata(now, force=True) or (
-                    state_changed
-                )
+                state_changed = bool(
+                    self._guarded(
+                        "metadata", lambda: self._observe_metadata(now, force=True)
+                    )
+                ) or state_changed
             if self._probe_due(now):
-                self._observe_probe(now)
+                self._guarded("mcp", lambda: self._observe_probe(now))
             if (
                 refresh
                 or state_changed
                 or self._inventory_needs_observation()
             ):
-                self._observe_inventory(now)
+                self._guarded("inventory", lambda: self._observe_inventory(now))
             with self._cond:
                 self._cycle += 1
                 self._cycle_clock = now
+                self._last_cycle_wall = self._wall()
                 if refresh:
                     self._explicit_refresh_cycle = self._cycle
                     self._explicit_refresh_clock = now
@@ -387,15 +466,12 @@ class DashboardObserver:
             diagnosis = diagnose_lock(self.bundle_dir)
         except Exception as exc:  # a failed diagnostic is not a successful check
             self._last_lock_check = now
-            payload = self._section(
-                status="unknown",
-                detail=f"lock diagnosis failed: {type(exc).__name__}: {exc}",
-                observed_at=_utc(self._wall()),
-            )
-            changed = self._lock_signature != ("error",)
-            self._lock_signature = ("error",)
-            self._publish("lock", payload)
+            self._record_failure("lock", exc)
+            signature = ("error",)
+            changed = self._lock_signature != signature
+            self._lock_signature = signature
             self._publish_mcp_expected(False)
+            self._refresh_mcp_validity()
             return changed
 
         payload = diagnosis.to_dict()
@@ -414,7 +490,65 @@ class DashboardObserver:
         self._publish_mcp_expected(
             diagnosis.state != "unlocked" and diagnosis.kind == "serving"
         )
+        self._refresh_mcp_validity()
         return changed
+
+    def _serving_owner_signature(self) -> tuple[Any, ...] | None:
+        """Identity of the currently *verified-active* serving owner, or None.
+
+        Only an actively held serving lock (same-host, namespace/boot- and
+        process-start-verified liveness) identifies the process whose
+        endpoint the last probe observed. A stale, unknown, absent or
+        non-serving lock cannot attribute a cached endpoint observation."""
+
+        with self._state_lock:
+            lock = self._state["lock"]
+        if lock.get("state") != "active":
+            return None
+        holder = lock.get("holder") or {}
+        if holder.get("kind") != "serving":
+            return None
+        return (
+            holder.get("host"),
+            holder.get("pid"),
+            holder.get("process_start"),
+            holder.get("started"),
+        )
+
+    def _refresh_mcp_validity(self) -> None:
+        """Invalidate cached endpoint observations when they can no longer be
+        attributed to the current serving owner (F2).
+
+        A successful or failed probe result belongs to the serving owner it
+        was taken under. When that owner stops, is replaced, or becomes
+        unverifiable, the observation is marked stale (kept, clearly
+        labelled, never presented as current) until the next bounded probe
+        re-establishes it."""
+
+        current = self._serving_owner_signature()
+        with self._state_lock:
+            mcp = self._state["mcp"]
+            if mcp["status"] not in ("reachable", "unresponsive", "unverified_responder"):
+                return
+            if current == self._probe_owner_signature:
+                return
+            if current is None:
+                reason = (
+                    "no serving lock is actively held (the service stopped, "
+                    "or its owner can no longer be verified)"
+                )
+            else:
+                reason = "the serving owner changed since the last endpoint probe"
+            mcp["status"] = "stale"
+            mcp["instance_verified"] = False
+            mcp["stale_reason"] = reason
+            mcp["detail"] = (
+                f"endpoint observation stale: {reason}; last attempt "
+                f"{mcp['last_attempt_at'] or '—'}. The next scheduled probe "
+                f"re-establishes it; a stale observation is not evidence of "
+                f"service health or failure."
+            )
+            mcp["observed_at"] = _utc(self._wall())
 
     def _publish_mcp_expected(self, expected: bool) -> None:
         with self._state_lock:
@@ -431,21 +565,48 @@ class DashboardObserver:
 
         config_path = self.bundle_dir / CONFIG_FILENAME
         config_sig = self._stat_signature(config_path)
-        config_changed = force or config_sig != self._config_sig
+        with self._state_lock:
+            previous_config_status = self._state["config"].get("status")
+        config_changed = (
+            force
+            or config_sig != self._config_sig
+            # retry automatically after a failed (non-verdict) observation
+            or previous_config_status == "failed"
+        )
         if config_changed:
-            self._config_sig = config_sig
+            config_status = "ok"
+            config_detail: str | None = None
             try:
                 config = load_config(self.bundle_dir)
                 self._config = config
                 self._config_error = None
+                self._config_sig = config_sig
             except ConfigError as exc:
                 self._config = None
                 self._config_error = str(exc)
+                self._config_sig = config_sig
+                config_status = "invalid"
+                config_detail = str(exc)
+            except Exception as exc:  # unexpected loader failure: contained
+                self._config = None
+                self._config_error = None
+                self._config_sig = None  # retry on the next observation
+                config_status = "failed"
+                config_detail = (
+                    f"the configuration could not be loaded "
+                    f"({type(exc).__name__}: {exc}); the observation is "
+                    f"retried automatically — this is not a validation verdict"
+                )
+                self._record_failure("config", exc)
+            else:
+                if self._config is None:  # defensive; cannot normally happen
+                    config_status = "invalid"
+                    config_detail = self._config_error
             self._publish(
                 "config",
                 self._section(
-                    status="ok" if self._config is not None else "invalid",
-                    detail=None if self._config is not None else self._config_error,
+                    status=config_status,
+                    detail=config_detail,
                     observed_at=_utc(self._wall()),
                 ),
             )
@@ -475,7 +636,43 @@ class DashboardObserver:
     def _observe_manifest(self) -> None:
         path = self._manifest_path()
         observed_at = _utc(self._wall())
+        maintenance = self._maintenance_state()
         if not path.exists():
+            if maintenance["active"]:
+                # A build/rebuild legitimately has no committed manifest
+                # while it runs; a mid-maintenance "missing manifest" is not
+                # evidence of a broken state (F1).
+                self._publish(
+                    "manifest",
+                    self._section(
+                        status="transitional",
+                        detail=(
+                            "no manifest is currently present while verified "
+                            "maintenance is actively running — observation "
+                            "deferred; re-evaluated when maintenance completes"
+                        ),
+                        documents=None,
+                        chunks=None,
+                        created_at=None,
+                        updated_at=None,
+                        indexing=None,
+                        instance_id=None,
+                        transitional=True,
+                        observed_at=observed_at,
+                    ),
+                )
+                self._publish(
+                    "compatibility",
+                    self._section(
+                        status="deferred",
+                        detail=(
+                            "indexing compatibility is re-evaluated after the "
+                            "active maintenance completes"
+                        ),
+                        observed_at=observed_at,
+                    ),
+                )
+                return
             storage = self._storage_dir()
             if storage is not None and storage.exists():
                 detail = (
@@ -512,7 +709,7 @@ class DashboardObserver:
             return
         try:
             manifest = load_manifest(path)
-        except Exception as exc:
+        except HaaiRagError as exc:
             self._publish(
                 "manifest",
                 self._section(
@@ -537,12 +734,40 @@ class DashboardObserver:
                 ),
             )
             return
+        except Exception as exc:  # unexpected failure: contained, retried
+            self._manifest_sig = None  # retry on the next observation
+            self._record_failure("manifest", exc)
+            self._publish(
+                "manifest",
+                self._section(
+                    status="failed",
+                    detail=(
+                        f"the manifest could not be read "
+                        f"({type(exc).__name__}: {exc}); the observation is "
+                        f"retried automatically — this is not a validation "
+                        f"verdict"
+                    ),
+                    documents=None,
+                    chunks=None,
+                    created_at=None,
+                    updated_at=None,
+                    indexing=None,
+                    instance_id=None,
+                    transitional=False,
+                    observed_at=observed_at,
+                ),
+            )
+            self._publish(
+                "compatibility",
+                self._section(
+                    status="unknown",
+                    detail="cannot evaluate: the manifest observation failed",
+                    observed_at=observed_at,
+                ),
+            )
+            return
 
-        lock_state = self._state.get("lock", {})
-        transitional = bool(
-            (lock_state.get("holder") or {}).get("kind") == "maintenance"
-            and lock_state.get("state") == "active"
-        )
+        transitional = bool(maintenance["active"])
         documents = manifest["documents"]
         self._publish(
             "manifest",
@@ -567,6 +792,15 @@ class DashboardObserver:
 
         if self._config is not None:
             compatibility, detail = compare_compatibility(self._config, manifest)
+            if transitional:
+                # The running maintenance is typically applying exactly this
+                # change; alerting on it mid-operation is a false positive
+                # (F1). Re-evaluated when maintenance completes.
+                compatibility = "deferred"
+                detail = (
+                    "indexing compatibility is re-evaluated after the active "
+                    "maintenance completes"
+                )
             self._publish(
                 "compatibility",
                 self._section(
@@ -599,18 +833,37 @@ class DashboardObserver:
                 ),
             )
             return
-        if not storage.exists():
-            self._publish(
-                "ownership",
-                self._section(
-                    status="no_storage",
-                    detail="storage directory does not exist (not initialized)",
-                    instance_id=None,
-                    observed_at=observed_at,
-                ),
-            )
-            return
-        if not (storage / "chroma.sqlite3").exists():
+        if not storage.exists() or not (storage / "chroma.sqlite3").exists():
+            if self._maintenance_state()["active"]:
+                # The rebuild swap sequence legitimately renames the storage
+                # directory; a mid-maintenance absence is not evidence of a
+                # broken state (F1).
+                self._publish(
+                    "ownership",
+                    self._section(
+                        status="transitional",
+                        detail=(
+                            "storage is not presently readable while verified "
+                            "maintenance is actively running (the rebuild swap "
+                            "sequence may be in progress) — observation "
+                            "deferred; re-evaluated when maintenance completes"
+                        ),
+                        instance_id=None,
+                        observed_at=observed_at,
+                    ),
+                )
+                return
+            if not storage.exists():
+                self._publish(
+                    "ownership",
+                    self._section(
+                        status="no_storage",
+                        detail="storage directory does not exist (not initialized)",
+                        instance_id=None,
+                        observed_at=observed_at,
+                    ),
+                )
+                return
             self._publish(
                 "ownership",
                 self._section(
@@ -661,24 +914,24 @@ class DashboardObserver:
         )
 
     def _observe_interrupted_maintenance(self) -> None:
+        """Interrupted-maintenance evidence, distinguished from an actively
+        running rebuild (F1).
+
+        The staging manifest (``manifest.json.rebuild-tmp``) exists for the
+        whole duration of a *normal* rebuild — while verified maintenance is
+        actively running a rebuild, it is part of that operation, not
+        interruption evidence. Only a staging manifest that outlives its
+        operation (no active maintenance, or a confirmed-dead maintenance
+        owner) is genuine evidence. Anything in between (an unverifiable
+        maintenance owner, or a different active operation) is labelled
+        suspected/unverified, never a critical alert.
+        """
+
         observed_at = _utc(self._wall())
         staging = self._manifest_path().with_name(
             self._manifest_path().name + STAGING_MANIFEST_SUFFIX
         )
-        if staging.exists():
-            self._publish(
-                "interrupted_maintenance",
-                self._section(
-                    status="evidence",
-                    detail=(
-                        f"interrupted rebuild detected: leftover {staging.name} "
-                        f"(uncommitted rebuild swap marker) — the next rebuild "
-                        f"reconciles it; do not start the service before recovery"
-                    ),
-                    observed_at=observed_at,
-                ),
-            )
-        else:
+        if not staging.exists():
             self._publish(
                 "interrupted_maintenance",
                 self._section(
@@ -693,6 +946,93 @@ class DashboardObserver:
                     observed_at=observed_at,
                 ),
             )
+            return
+
+        with self._state_lock:
+            lock = self._state["lock"]
+        holder = lock.get("holder") or {}
+        kind = holder.get("kind")
+        command = holder.get("command")
+        state = lock.get("state")
+        if kind == MAINTENANCE_KIND and state == "active":
+            if command == "rebuild":
+                self._publish(
+                    "interrupted_maintenance",
+                    self._section(
+                        status="in_progress",
+                        detail=(
+                            "a rebuild is verified to be actively running; the "
+                            "staging manifest is part of its normal swap "
+                            "sequence and is not interruption evidence — "
+                            "re-evaluated when the rebuild completes"
+                        ),
+                        observed_at=observed_at,
+                    ),
+                )
+                return
+            self._publish(
+                "interrupted_maintenance",
+                self._section(
+                    status="unverified",
+                    detail=(
+                        f"a staging manifest is present while another "
+                        f"maintenance operation (command '{command}') is "
+                        f"actively running — it cannot be attributed to the "
+                        f"running operation; suspected leftover from an "
+                        f"interrupted rebuild, re-checked after the "
+                        f"maintenance completes"
+                    ),
+                    observed_at=observed_at,
+                ),
+            )
+            return
+        if kind == MAINTENANCE_KIND and state == "stale":
+            self._publish(
+                "interrupted_maintenance",
+                self._section(
+                    status="evidence",
+                    detail=(
+                        "interrupted rebuild detected: the maintenance lock's "
+                        f"owner is confirmed gone and its staging manifest "
+                        f"({staging.name}) was never committed — run "
+                        f"'haai-rag rebuild --bundle <bundle>' to reconcile "
+                        f"the state before serving"
+                    ),
+                    observed_at=observed_at,
+                ),
+            )
+            return
+        if kind == MAINTENANCE_KIND:
+            # unknown owner: the operation may still be running on another
+            # host/namespace; suspected interruption, labelled as such
+            self._publish(
+                "interrupted_maintenance",
+                self._section(
+                    status="unverified",
+                    detail=(
+                        "a staging manifest is present and a maintenance lock "
+                        "is held, but its owner cannot be verified from here "
+                        "— the rebuild may still be running (e.g. on another "
+                        "host); suspected interrupted rebuild, verify the "
+                        "owner (check-lock) and re-check afterwards"
+                    ),
+                    observed_at=observed_at,
+                ),
+            )
+            return
+        self._publish(
+            "interrupted_maintenance",
+            self._section(
+                status="evidence",
+                detail=(
+                    f"interrupted rebuild detected: leftover {staging.name} "
+                    f"(uncommitted rebuild swap marker) with no maintenance "
+                    f"running — the next rebuild reconciles it; do not start "
+                    f"the service before recovery"
+                ),
+                observed_at=observed_at,
+            ),
+        )
 
     def _observe_probe(self, now: float) -> None:
         observed_at = _utc(self._wall())
@@ -733,6 +1073,10 @@ class DashboardObserver:
             self._state["mcp"]["probing_enabled"] = True
             self._state["mcp"]["last_attempt_at"] = observed_at
 
+        # The probe result is only attributable to the serving owner that is
+        # verified-active right now (F2).
+        owner_signature = self._serving_owner_signature()
+
         import inspect
 
         try:
@@ -745,43 +1089,99 @@ class DashboardObserver:
         except Exception as exc:
             result = {"ok": False, "detail": f"probe failed: {type(exc).__name__}: {exc}"}
 
+        self._probe_owner_signature = owner_signature
         with self._state_lock:
             mcp = self._state["mcp"]
             if result.get("ok"):
-                mcp.update(
-                    {
-                        "status": "reachable",
-                        "detail": (
-                            f"protocol check succeeded; server "
-                            f"'{result.get('server_name')}' advertising "
-                            f"{result.get('tools')}"
-                        ),
-                        "server_name": result.get("server_name"),
-                        "tools": result.get("tools"),
-                        "last_success_at": observed_at,
-                        "consecutive_failures": 0,
-                        "observed_at": observed_at,
-                    }
-                )
+                expected_name = f"{SERVICE_NAME_PREFIX}:{config.name}"
+                tools = list(result.get("tools") or [])
+                responder = result.get("server_name")
+                if responder == expected_name and tools == ["retrieve_docs"]:
+                    mcp.update(
+                        {
+                            "status": "reachable",
+                            "detail": (
+                                f"protocol check succeeded; the endpoint "
+                                f"responds and identifies as this instance "
+                                f"(server '{responder}' advertising "
+                                f"{tools})"
+                            ),
+                            "server_name": responder,
+                            "tools": tools,
+                            "instance_verified": True,
+                            "stale_reason": None,
+                            "last_success_at": observed_at,
+                            "consecutive_failures": 0,
+                            "observed_at": observed_at,
+                        }
+                    )
+                else:
+                    # Something answers, but it is not verifiably THIS
+                    # instance: never presented as verified availability (F2).
+                    mcp.update(
+                        {
+                            "status": "unverified_responder",
+                            "detail": (
+                                f"a service responds at the configured "
+                                f"endpoint but does not identify as this "
+                                f"instance (expected '{expected_name}' "
+                                f"advertising ['retrieve_docs']; found "
+                                f"'{responder}' advertising {tools}) — the "
+                                f"configured endpoint may be occupied by an "
+                                f"unrelated service; verify the actual "
+                                f"endpoint"
+                            ),
+                            "server_name": responder,
+                            "tools": tools,
+                            "instance_verified": False,
+                            "stale_reason": None,
+                            "consecutive_failures": 0,
+                            "observed_at": observed_at,
+                        }
+                    )
             else:
                 failures = mcp["consecutive_failures"] + 1
                 mcp.update(
                     {
                         "status": "unresponsive",
-                        "detail": f"configured endpoint unresponsive: {result.get('detail')}",
+                        "detail": (
+                            f"configured endpoint unresponsive: "
+                            f"{result.get('detail')}. Note: this is the "
+                            f"configured endpoint only — the actual endpoint "
+                            f"of the serving process is not observable by "
+                            f"the dashboard"
+                        ),
                         "server_name": None,
                         "tools": None,
+                        "instance_verified": False,
+                        "stale_reason": None,
                         "consecutive_failures": failures,
                         "observed_at": observed_at,
                     }
                 )
 
-    def _maintenance_active(self) -> bool:
-        lock = self._state.get("lock", {})
-        return bool(
-            (lock.get("holder") or {}).get("kind") == "maintenance"
-            and lock.get("state") == "active"
+    def _maintenance_state(self) -> dict[str, Any]:
+        """Verified-active maintenance, with the recorded command.
+
+        ``active`` is True only for a maintenance-kind lock whose owner is
+        verified active (same host, PID namespace/boot identity and process
+        start) — the one situation in which transitional file states (a
+        staging manifest, a swapped-away storage directory) are expected
+        rather than evidence of a problem."""
+
+        with self._state_lock:
+            lock = self._state["lock"]
+        holder = lock.get("holder") or {}
+        active = (
+            lock.get("state") == "active" and holder.get("kind") == MAINTENANCE_KIND
         )
+        return {
+            "active": active,
+            "command": holder.get("command") if active else None,
+        }
+
+    def _maintenance_active(self) -> bool:
+        return self._maintenance_state()["active"]
 
     def _observe_inventory(self, now: float) -> None:
         """Path-level inventory: discovered supported paths vs the manifest.
@@ -819,19 +1219,46 @@ class DashboardObserver:
             if status == "missing":
                 detail = "not initialized: no manifest to compare against"
                 self._publish_inventory_unavailable(detail, observed_at, "not_initialized")
+            elif status == "transitional":
+                detail = (
+                    "deferred: maintenance is in progress and the manifest is "
+                    "in transition — re-evaluated when maintenance completes"
+                )
+                self._publish_inventory_unavailable(detail, observed_at, "deferred")
+            elif status == "failed":
+                detail = "unavailable: the manifest observation failed — retried automatically"
+                self._publish_inventory_unavailable(detail, observed_at, "failed")
             else:
                 detail = "unavailable: the manifest is unreadable — inventory cannot be compared"
                 self._publish_inventory_unavailable(detail, observed_at)
             return
 
-        manifest = load_manifest(self._manifest_path())
+        try:
+            manifest = load_manifest(self._manifest_path())
+        except Exception as exc:
+            self._publish_inventory_unavailable(
+                f"failed: the manifest could not be read for the inventory "
+                f"({type(exc).__name__}: {exc}); retried automatically",
+                observed_at,
+                "failed",
+            )
+            return
         documents_dir = config.documents_directory
         try:
             discovery = discover_documents(config)
-        except Exception as exc:
+        except IngestError as exc:
             self._publish_inventory_unavailable(
-                f"unavailable: documents directory cannot be inspected: {exc}",
+                f"unavailable: {exc}",
                 observed_at,
+            )
+            return
+        except Exception as exc:  # unexpected failure: contained, retried
+            self._publish_inventory_unavailable(
+                f"failed: the document discovery raised "
+                f"{type(exc).__name__}: {exc}; retried automatically — this "
+                f"is not an empty or synchronized corpus",
+                observed_at,
+                "failed",
             )
             return
 
@@ -960,7 +1387,16 @@ class DashboardObserver:
         if not started and self._state["inventory"]["status"] == "pending":
             with self._observe_lock:
                 if self._state["inventory"]["status"] == "pending":
-                    self._observe_inventory(self._clock())
+                    try:
+                        self._observe_inventory(self._clock())
+                    except Exception as exc:
+                        self._record_failure("inventory", exc)
+                        self._publish_inventory_unavailable(
+                            f"failed: {type(exc).__name__}: {exc}; retried "
+                            f"automatically",
+                            _utc(self._wall()),
+                            "failed",
+                        )
 
     def _mark_inventory_staleness(self, state: dict[str, Any]) -> None:
         state["inventory"] = dict(state["inventory"])
@@ -988,7 +1424,12 @@ class DashboardObserver:
         state = self.snapshot()
         self._mark_inventory_staleness(state)
         alerts = derive_alerts(state)
-        overall = _overall_status(alerts)
+        failed_sections = sorted(
+            key
+            for key in ("lock", "config", "manifest", "inventory")
+            if state[key].get("status") == "failed"
+        )
+        overall = _overall_status(alerts, failed_sections=failed_sections)
         mode = _operating_mode(state)
         generated_at = _utc(self._wall())
         lock = state["lock"]
@@ -1001,7 +1442,7 @@ class DashboardObserver:
             "instance": state["instance"],
             "overall": {
                 "status": overall,
-                "summary": _overall_summary(overall, active),
+                "summary": _overall_summary(overall, active, failed_sections),
                 "active_alerts": len(active),
                 "last_checked": {
                     "lock": lock.get("observed_at"),
@@ -1033,9 +1474,21 @@ class DashboardObserver:
                 "configured_endpoint": mcp.get("configured_endpoint"),
                 "endpoint_observed": mcp.get("status"),
                 "endpoint_detail": mcp.get("detail"),
+                "instance_verified": mcp.get("instance_verified"),
                 "endpoint_note": ENDPOINT_OVERRIDE_NOTE,
             },
             "checks": _detailed_checks(state),
+            "diagnostics": {
+                "recent_failures": list(self._failures),
+                "monitoring_active": bool(
+                    self._worker is not None and self._worker.is_alive()
+                ),
+                "last_cycle_at": (
+                    _utc(self._last_cycle_wall)
+                    if self._last_cycle_wall is not None
+                    else None
+                ),
+            },
             "manifest": state["manifest"],
             "ownership": state["ownership"],
             "compatibility": state["compatibility"],
@@ -1124,10 +1577,28 @@ class DashboardObserver:
 def _database_state(state: dict[str, Any]) -> dict[str, Any]:
     manifest = state["manifest"]
     config_status = state["config"].get("status")
+    if config_status == "failed":
+        return {
+            "initialized": "unknown",
+            "detail": "cannot determine: the configuration observation failed",
+        }
     if config_status != "ok":
         return {
             "initialized": "unknown",
             "detail": "cannot determine: RAG configuration invalid",
+        }
+    if manifest.get("status") == "transitional":
+        return {
+            "initialized": "unknown",
+            "detail": (
+                "manifest in transition during verified active maintenance — "
+                "re-evaluated when maintenance completes"
+            ),
+        }
+    if manifest.get("status") == "failed":
+        return {
+            "initialized": "unknown",
+            "detail": "cannot determine: the manifest observation failed",
         }
     if manifest.get("status") == "missing":
         detail = manifest.get("detail") or ""
@@ -1143,6 +1614,14 @@ def _database_state(state: dict[str, Any]) -> dict[str, Any]:
             "detail": (
                 "manifest present but the storage directory is missing or is "
                 "not a database"
+            ),
+        }
+    if state["ownership"].get("status") == "transitional":
+        return {
+            "initialized": "unknown",
+            "detail": (
+                "storage in transition during verified active maintenance — "
+                "re-evaluated when maintenance completes"
             ),
         }
     return {
@@ -1274,87 +1753,95 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
         and lock_state != "unlocked"
         and holder.get("kind") == "serving"
     )
-    if serving_expected and mcp.get("status") == "unresponsive":
+    if serving_expected and lock_state == "stale":
+        # The owner of the serving lock is *reliably confirmed gone*: the
+        # expected MCP service is verifiably down (owner liveness), whatever
+        # endpoint it was serving on.
+        endpoint = mcp.get("configured_endpoint")
+        alerts.append(
+            _alert(
+                "E2",
+                "critical",
+                (
+                    f"the serving lock's owner is confirmed gone (stale) — the "
+                    f"expected MCP service is down. Endpoint observation at "
+                    f"the configured endpoint {endpoint or '(unknown)'}: "
+                    f"{mcp.get('status')} ({mcp.get('detail') or '—'})."
+                    f" {ENDPOINT_OVERRIDE_NOTE}"
+                ),
+                "recover the lock ('haai-rag release-lock' per check-lock "
+                "guidance), validate the state, then restart the service",
+                evidence={
+                    "consecutive_failures": mcp.get("consecutive_failures", 0),
+                    "endpoint_status": mcp.get("status"),
+                },
+            )
+        )
+    elif serving_expected and mcp.get("status") in (
+        "unresponsive",
+        "unverified_responder",
+    ):
+        # The serving owner is alive (or unverifiable) but this instance is
+        # NOT verified available at its configured endpoint. The actual
+        # endpoint of the running process is not observable (CLI overrides),
+        # so an unreachable configured endpoint is never, by itself, a
+        # verified service failure (F2).
         endpoint = mcp.get("configured_endpoint")
         failures = mcp.get("consecutive_failures", 0)
         age = lock.get("age_seconds") or 0
-        ambiguity = (
-            f" Configured endpoint: {endpoint}. {ENDPOINT_OVERRIDE_NOTE}"
+        startup = (
+            " The service may still be starting"
+            if lock_state == "active" and (age < STARTUP_GRACE_SECONDS or failures < 2)
+            else ""
         )
-        if lock_state == "active":
-            if age < STARTUP_GRACE_SECONDS or failures < 2:
-                alerts.append(
-                    _alert(
-                        "E2",
-                        "warning",
-                        (
-                            f"serving lock is active but the configured endpoint "
-                            f"{endpoint} is not responding ({failures} failed "
-                            f"probe(s)). The service may still be starting; if "
-                            f"this persists beyond startup it requires attention."
-                            f"{ambiguity}"
-                        ),
-                        "inspect the service process, its endpoint and logs; "
-                        "follow the normal CLI lifecycle (stop/maintain/restart)",
-                        evidence={"consecutive_failures": failures},
-                    )
-                )
-            else:
-                alerts.append(
-                    _alert(
-                        "E2",
-                        "critical",
-                        (
-                            f"a serving lock is actively held (owner running for "
-                            f"~{round(age)}s) but the configured endpoint "
-                            f"{endpoint} is demonstrably unresponsive "
-                            f"({failures} consecutive failed bounded probes)."
-                            f"{ambiguity}"
-                        ),
-                        "inspect the service process, its endpoint and logs; "
-                        "follow the normal CLI lifecycle (stop/maintain/restart)",
-                        evidence={"consecutive_failures": failures},
-                    )
-                )
-        elif lock_state == "stale":
-            alerts.append(
-                _alert(
-                    "E2",
-                    "critical",
-                    (
-                        f"the serving lock's owner is confirmed gone (stale) and "
-                        f"the configured endpoint {endpoint} is unresponsive — "
-                        f"the expected service is down."
-                        f"{ambiguity}"
-                    ),
-                    "recover the lock ('haai-rag release-lock' per check-lock "
-                    "guidance), validate the state, then restart the service",
-                    evidence={"consecutive_failures": failures},
-                )
+        if mcp.get("status") == "unverified_responder":
+            observation = (
+                f"a service responds at the configured endpoint {endpoint} "
+                f"but does not identify as this instance"
             )
         else:
-            alerts.append(
-                _alert(
-                    "E2",
-                    "warning",
-                    (
-                        f"a serving-kind lock is held but its owner is "
-                        f"unverifiable (unknown), and the configured endpoint "
-                        f"{endpoint} is unresponsive. Service availability "
-                        f"cannot be verified from here."
-                        f"{ambiguity}"
-                    ),
-                    "verify the lock owner and the actual endpoint on the "
-                    "recorded host, then follow the normal CLI lifecycle",
-                    evidence={"consecutive_failures": failures},
-                )
+            observation = (
+                f"the configured endpoint {endpoint} is not responding "
+                f"({failures} failed bounded probe(s))"
             )
+        alerts.append(
+            _alert(
+                "E2",
+                "warning",
+                (
+                    f"a serving lock is held (owner {lock_state}) but this "
+                    f"instance is not verified available at its configured "
+                    f"endpoint: {observation}.{startup} This is not a "
+                    f"verified service failure: {ENDPOINT_OVERRIDE_NOTE} "
+                    f"Verify the actual endpoint and process before "
+                    f"concluding the service has failed."
+                ),
+                "verify the actual endpoint of the serving process (e.g. its "
+                "startup output or process command line), inspect the "
+                "service process and logs; follow the normal CLI lifecycle "
+                "(stop/maintain/restart)",
+                evidence={
+                    "consecutive_failures": failures,
+                    "endpoint_status": mcp.get("status"),
+                    "instance_verified": mcp.get("instance_verified"),
+                },
+            )
+        )
     elif serving_expected and mcp.get("status") == "reachable":
         alerts.append(
             _inactive(
                 "E2",
-                f"serving lock held and the configured endpoint responds "
-                f"(server '{mcp.get('server_name')}')",
+                f"serving lock held and the configured endpoint responds and "
+                f"identifies as this instance (server "
+                f"'{mcp.get('server_name')}')",
+            )
+        )
+    elif serving_expected and mcp.get("status") == "stale":
+        alerts.append(
+            _inactive(
+                "E2",
+                f"endpoint observation is stale ({mcp.get('stale_reason')}); "
+                f"the next scheduled probe re-establishes it",
             )
         )
     else:
@@ -1388,7 +1875,15 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
     manifest = state["manifest"]
     ownership = state["ownership"]
     e4: dict[str, Any] | None = None
-    if manifest.get("status") == "unreadable":
+    if manifest.get("status") == "transitional":
+        e4 = _inactive("E4", manifest.get("detail") or "deferred during active maintenance")
+    elif manifest.get("status") == "failed":
+        e4 = _inactive(
+            "E4",
+            "knowledge state not verifiable: the manifest observation failed "
+            f"({manifest.get('detail')}); retried automatically",
+        )
+    elif manifest.get("status") == "unreadable":
         e4 = _alert(
             "E4",
             "critical",
@@ -1410,7 +1905,12 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
             e4 = _inactive("E4", "not initialized (informational; run 'haai-rag build')")
     else:
         own_status = ownership.get("status")
-        if own_status in ("foreign", "invalid_marker", "not_a_database"):
+        if own_status == "transitional":
+            e4 = _inactive(
+                "E4",
+                ownership.get("detail") or "deferred during active maintenance",
+            )
+        elif own_status in ("foreign", "invalid_marker", "not_a_database"):
             e4 = _alert(
                 "E4",
                 "critical",
@@ -1443,7 +1943,15 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
 
     # E5 — incompatible indexing configuration
     compatibility = state["compatibility"]
-    if compatibility.get("status") == "rebuild_required":
+    if compatibility.get("status") == "deferred":
+        alerts.append(
+            _inactive(
+                "E5",
+                "indexing compatibility is re-evaluated after the active "
+                "maintenance completes",
+            )
+        )
+    elif compatibility.get("status") == "rebuild_required":
         alerts.append(
             _alert(
                 "E5",
@@ -1475,36 +1983,93 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
 
     # E6 — pending document changes
     inventory = state["inventory"]
-    if (
-        inventory.get("status") == "ok"
-        and not inventory.get("stale")
-        and (inventory.get("pending_added") or inventory.get("pending_deleted"))
-    ):
-        added = inventory.get("pending_added") or []
-        deleted = inventory.get("pending_deleted") or []
+    inv_status = inventory.get("status")
+    added = inventory.get("pending_added") or []
+    deleted = inventory.get("pending_deleted") or []
+    if inv_status == "ok" and not inventory.get("stale"):
+        if added or deleted:
+            alerts.append(
+                _alert(
+                    "E6",
+                    "warning",
+                    (
+                        f"{len(added)} added and {len(deleted)} deleted document "
+                        f"path(s) are outstanding since the recorded indexing state "
+                        f"({', '.join((added + deleted)[:5])}"
+                        f"{'…' if len(added) + len(deleted) > 5 else ''}). "
+                        f"{PENDING_CHANGES_NOTE}"
+                    ),
+                    "stop the service, run 'haai-rag sync --bundle <bundle>', "
+                    "validate with 'haai-rag status', then restart the service",
+                    evidence={"added": added, "deleted": deleted},
+                )
+            )
+        else:
+            alerts.append(
+                _inactive(
+                    "E6",
+                    "no pending path changes (verified against the current "
+                    "manifest; same-path replacements not tracked)",
+                )
+            )
+    elif inv_status == "ok" and inventory.get("stale"):
+        # Last-known result preserved and clearly labelled (F4): a stale
+        # observation is never reported as a verified absence of changes.
+        reason = inventory.get("stale_reason") or "outdated"
+        observed_at = inventory.get("observed_at") or "—"
+        if added or deleted:
+            alerts.append(
+                _alert(
+                    "E6",
+                    "warning",
+                    (
+                        f"last known (stale observation — {reason}): "
+                        f"{len(added)} added and {len(deleted)} deleted "
+                        f"document path(s) were outstanding as of {observed_at} "
+                        f"({', '.join((added + deleted)[:5])}"
+                        f"{'…' if len(added) + len(deleted) > 5 else ''}). "
+                        f"The inventory will be re-verified when the "
+                        f"observation can be refreshed. {PENDING_CHANGES_NOTE}"
+                    ),
+                    "once the observation can be refreshed, stop the service, "
+                    "run 'haai-rag sync --bundle <bundle>', validate with "
+                    "'haai-rag status', then restart the service",
+                    evidence={
+                        "added": added,
+                        "deleted": deleted,
+                        "stale": True,
+                        "stale_reason": reason,
+                    },
+                )
+            )
+        else:
+            alerts.append(
+                _inactive(
+                    "E6",
+                    f"unverified: the inventory observation is stale ({reason}); "
+                    f"last known at {observed_at}: no pending path changes. "
+                    f"Verified counts return when the observation is refreshed.",
+                )
+            )
+    elif inv_status == "deferred":
         alerts.append(
-            _alert(
+            _inactive(
                 "E6",
-                "warning",
-                (
-                    f"{len(added)} added and {len(deleted)} deleted document "
-                    f"path(s) are outstanding since the recorded indexing state "
-                    f"({', '.join((added + deleted)[:5])}"
-                    f"{'…' if len(added) + len(deleted) > 5 else ''}). "
-                    f"{PENDING_CHANGES_NOTE}"
-                ),
-                "stop the service, run 'haai-rag sync --bundle <bundle>', "
-                "validate with 'haai-rag status', then restart the service",
-                evidence={"added": added, "deleted": deleted},
+                f"unverified: inventory deferred ({inventory.get('detail')}); "
+                f"last-known results return when the observation is refreshed",
             )
         )
-    elif inventory.get("status") == "ok":
+    elif inv_status == "failed":
         alerts.append(
-            _inactive("E6", "no pending path changes (same-path replacements not tracked)")
+            _inactive(
+                "E6",
+                f"unverified: the inventory observation failed "
+                f"({inventory.get('detail')}); retried automatically",
+            )
         )
     else:
         alerts.append(
-            _inactive("E6", f"inventory {inventory.get('status')}: {inventory.get('detail')}")
+            _inactive("E6", f"inventory {inv_status}: {inventory.get('detail')}")
         )
 
     # E7 — interrupted maintenance
@@ -1519,6 +2084,21 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
                 "('haai-rag rebuild --bundle <bundle>') before serving",
             )
         )
+    elif interrupted.get("status") == "in_progress":
+        alerts.append(
+            _inactive(
+                "E7",
+                "no interruption evidence: the staging manifest belongs to the "
+                "verified active rebuild (re-evaluated when it completes)",
+            )
+        )
+    elif interrupted.get("status") == "unverified":
+        alerts.append(
+            _inactive(
+                "E7",
+                f"suspected (unverified): {interrupted.get('detail')}",
+            )
+        )
     elif interrupted.get("status") == "no_evidence":
         alerts.append(_inactive("E7", "no interrupted-rebuild evidence"))
     else:
@@ -1527,29 +2107,53 @@ def derive_alerts(state: dict[str, Any]) -> list[dict[str, Any]]:
     return alerts
 
 
-def _overall_status(alerts: list[dict[str, Any]]) -> str:
+def _overall_status(
+    alerts: list[dict[str, Any]],
+    *,
+    failed_sections: list[str] | None = None,
+) -> str:
     severities = [a["severity"] for a in alerts if a["active"]]
     if "critical" in severities:
         return "critical"
     if "warning" in severities:
         return "warning"
+    if failed_sections or any(
+        a["severity"] == "unknown" and a["active"] for a in alerts
+    ):
+        # An observation failed or is unverifiable: never report plain
+        # "ok" health without valid evidence (F3).
+        return "unknown"
     if "info" in severities:
         return "info"
-    if any(a["severity"] == "unknown" and a["active"] for a in alerts):
-        return "unknown"
     return "ok"
 
 
-def _overall_summary(status: str, active: list[dict[str, Any]]) -> str:
+def _overall_summary(
+    status: str,
+    active: list[dict[str, Any]],
+    failed_sections: list[str] | None = None,
+) -> str:
     if status == "ok":
         return "No active alerts. Unverified items are listed in the checks below."
+    if status == "unknown" and not active:
+        return (
+            "Monitoring degraded: "
+            f"observation failure(s) in {', '.join(failed_sections or [])} — "
+            "see the diagnostics; failed checks are retried automatically."
+        )
     counts: dict[str, int] = {}
     for alert in active:
         counts[alert["severity"]] = counts.get(alert["severity"], 0) + 1
     parts = [
         f"{count} {severity}" for severity, count in sorted(counts.items())
     ]
-    return f"Attention required: {', '.join(parts)} active alert(s)."
+    summary = f"Attention required: {', '.join(parts)} active alert(s)."
+    if failed_sections:
+        summary += (
+            f" Additionally, observation failure(s) in "
+            f"{', '.join(failed_sections)} (see diagnostics)."
+        )
+    return summary
 
 
 def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1560,15 +2164,18 @@ def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
     interrupted = state["interrupted_maintenance"]
     mcp = state["mcp"]
     lock_state = lock.get("state")
-    lock_status_map = {
-        "unlocked": ("ok", "free (unlocked) — not proof of readiness"),
-        "active": ("ok", f"held by a live owner ({(lock.get('holder') or {}).get('kind')} kind)"),
-        "stale": ("warning", "stale — owner confirmed gone; recovery required"),
-        "unknown": ("warning", "owner/liveness not verifiable; fails closed"),
-    }
-    lock_status, lock_detail = lock_status_map.get(
-        lock_state or "unknown", ("unknown", "not yet observed")
-    )
+    if lock.get("status") == "failed":
+        lock_status, lock_detail = "failed", "lock diagnosis failed — no conclusion"
+    else:
+        lock_status_map = {
+            "unlocked": ("ok", "free (unlocked) — not proof of readiness"),
+            "active": ("ok", f"held by a live owner ({(lock.get('holder') or {}).get('kind')} kind)"),
+            "stale": ("warning", "stale — owner confirmed gone; recovery required"),
+            "unknown": ("warning", "owner/liveness not verifiable; fails closed"),
+        }
+        lock_status, lock_detail = lock_status_map.get(
+            lock_state or "unknown", ("unknown", "not yet observed")
+        )
     rows = [
         {
             "name": "Lock diagnosis",
@@ -1583,6 +2190,8 @@ def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
                 "ok": "ok",
                 "missing": "info",
                 "unreadable": "critical",
+                "transitional": "info",
+                "failed": "failed",
             }.get(manifest.get("status"), "unknown"),
             "detail": manifest.get("detail"),
             "observed_at": manifest.get("observed_at"),
@@ -1598,6 +2207,7 @@ def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
                 "invalid_marker": "critical",
                 "not_a_database": "critical",
                 "no_storage": "info",
+                "transitional": "info",
                 "unknown": "unknown",
             }.get(ownership.get("status"), "unknown"),
             "detail": ownership.get("detail"),
@@ -1609,6 +2219,7 @@ def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
             "status": {
                 "ok": "ok",
                 "invalid": "critical",
+                "failed": "failed",
             }.get(state["config"].get("status"), "unknown"),
             "detail": state["config"].get("detail") or "loads and validates",
             "observed_at": state["config"].get("observed_at"),
@@ -1621,6 +2232,7 @@ def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
                 "reindex_required": "warning",
                 "rebuild_required": "warning",
                 "not_initialized": "info",
+                "deferred": "info",
             }.get(compatibility.get("status"), "unknown"),
             "detail": compatibility.get("detail"),
             "observed_at": compatibility.get("observed_at"),
@@ -1631,6 +2243,8 @@ def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
             "status": {
                 "no_evidence": "ok",
                 "evidence": "critical",
+                "in_progress": "info",
+                "unverified": "unknown",
             }.get(interrupted.get("status"), "unknown"),
             "detail": interrupted.get("detail"),
             "observed_at": interrupted.get("observed_at"),
@@ -1649,6 +2263,8 @@ def _detailed_checks(state: dict[str, Any]) -> list[dict[str, Any]]:
             "status": {
                 "reachable": "ok",
                 "unresponsive": "warning",
+                "unverified_responder": "warning",
+                "stale": "unknown",
                 "not_probed": "info",
                 "disabled": "info",
             }.get(mcp.get("status"), "unknown"),

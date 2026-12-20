@@ -62,6 +62,33 @@ function badge(text, severity) {
   return el("span", `badge ${severity}`, text);
 }
 
+const MCP_STATUS_LABELS = {
+  reachable: ["reachable", "ok"],
+  unresponsive: ["unresponsive", "warning"],
+  unverified_responder: ["unverified responder", "warning"],
+  stale: ["stale", "unknown"],
+  not_probed: ["not probed", "info"],
+  disabled: ["probing disabled", "info"],
+};
+
+const CHECK_STATUS_CLASSES = {
+  failed: "failed",
+  transitional: "info",
+  deferred: "info",
+  in_progress: "info",
+  unverified: "unknown",
+  not_verified: "not_verified",
+};
+
+function mcpStatusBadge(status) {
+  const [label, severity] = MCP_STATUS_LABELS[status] || [status, "unknown"];
+  return badge(label, severity);
+}
+
+function checkBadge(status) {
+  return badge(status, CHECK_STATUS_CLASSES[status] || status);
+}
+
 function renderKV(grid, rows) {
   clear(grid);
   for (const [key, valueNode] of rows) {
@@ -103,14 +130,21 @@ function renderHealth(data) {
   modeValue.appendChild(badge(data.operational.mode.mode, data.operational.mode.mode === "serving" || data.operational.mode.mode === "unlocked" ? "ok" : "info"));
   modeValue.appendChild(el("span", null, ` — ${data.operational.mode.detail}`));
   const endpointValue = el("span");
-  endpointValue.appendChild(
-    badge(
-      mcp.status === "reachable" ? "reachable" : mcp.status === "unresponsive" ? "unresponsive" : "not probed",
-      mcp.status === "reachable" ? "ok" : mcp.status === "unresponsive" ? "warning" : "info"
-    )
-  );
+  endpointValue.appendChild(mcpStatusBadge(mcp.status));
   endpointValue.appendChild(el("span", null, ` ${mcp.configured_endpoint || "(unknown: configuration invalid)"}`));
   if (mcp.detail) endpointValue.appendChild(el("div", "muted small", mcp.detail));
+  const verificationValue = el("span");
+  if (mcp.status === "reachable" && mcp.instance_verified) {
+    verificationValue.appendChild(badge("instance verified", "ok"));
+    verificationValue.appendChild(el("span", null, " — the responding server identifies as this instance"));
+  } else if (mcp.status === "unverified_responder") {
+    verificationValue.appendChild(badge("instance NOT verified", "warning"));
+    verificationValue.appendChild(el("span", null, " — a service responds but does not identify as this instance"));
+  } else if (mcp.status === "stale") {
+    verificationValue.appendChild(badge("unverified (stale)", "unknown"));
+  } else {
+    verificationValue.appendChild(el("span", "muted", "not established (no verified live endpoint observation)"));
+  }
   const dbValue = el("span");
   dbValue.appendChild(
     badge(
@@ -122,6 +156,7 @@ function renderHealth(data) {
   renderKV(operational, [
     ["Operating mode", modeValue],
     ["MCP endpoint (configured)", endpointValue],
+    ["Instance availability", verificationValue],
     ["Database initialization", dbValue],
   ]);
   document.getElementById("operational-note").textContent =
@@ -156,12 +191,14 @@ function renderHealth(data) {
     const row = el("tr");
     row.appendChild(el("td", null, check.name));
     const statusCell = el("td");
-    statusCell.appendChild(badge(check.status, check.status));
+    statusCell.appendChild(checkBadge(check.status));
     row.appendChild(statusCell);
     row.appendChild(el("td", null, check.detail || ""));
     row.appendChild(el("td", "mono small", fmtTime(check.observed_at)));
     checksBody.appendChild(row);
   }
+
+  renderDiagnostics(data);
 
   const process = data.process;
   const identity = el("span");
@@ -173,6 +210,14 @@ function renderHealth(data) {
   } else {
     identity.appendChild(el("span", "muted", "no lock held"));
   }
+  const instanceVerified = el("span");
+  if (process.instance_verified === true) {
+    instanceVerified.appendChild(badge("verified at endpoint", "ok"));
+  } else if (process.endpoint_observed === "reachable" || process.endpoint_observed === "unverified_responder" || process.endpoint_observed === "stale") {
+    instanceVerified.appendChild(badge("not verified", "warning"));
+  } else {
+    instanceVerified.appendChild(el("span", "muted", "no live endpoint observation"));
+  }
   renderKV(document.getElementById("process-grid"), [
     ["Lock kind", process.kind],
     ["Command", process.command],
@@ -183,6 +228,7 @@ function renderHealth(data) {
     ["Lock age", process.age_seconds === null || process.age_seconds === undefined ? null : `${Math.round(process.age_seconds)}s (context only)`],
     ["Configured endpoint", process.configured_endpoint],
     ["Endpoint observed", process.endpoint_observed],
+    ["This instance at endpoint", instanceVerified],
   ]);
   document.getElementById("process-note").textContent =
     process.endpoint_note || "";
@@ -193,6 +239,35 @@ function renderHealth(data) {
 
 function severityRank(severity) {
   return { critical: 4, warning: 3, info: 2, ok: 1, unknown: 0 }[severity] || 0;
+}
+
+function renderDiagnostics(data) {
+  const card = document.getElementById("diagnostics-card");
+  const body = document.getElementById("diagnostics-body");
+  const diagnostics = (data.diagnostics && data.diagnostics.recent_failures) || [];
+  const monitoring = data.diagnostics || {};
+  clear(body);
+  const hasContent = diagnostics.length > 0 || monitoring.monitoring_active === false;
+  card.hidden = !hasContent;
+  if (!hasContent) return;
+  const status = el("p", null);
+  status.appendChild(
+    badge(
+      monitoring.monitoring_active ? "monitoring active" : "monitoring not running",
+      monitoring.monitoring_active ? "ok" : "failed"
+    )
+  );
+  if (monitoring.last_cycle_at) {
+    status.appendChild(el("span", null, ` — last observation cycle ${fmtTime(monitoring.last_cycle_at)}`));
+  }
+  body.appendChild(status);
+  if (!diagnostics.length) return;
+  const list = el("ul", "pending-list");
+  for (const failure of diagnostics) {
+    const item = el("li", null, `${fmtTime(failure.at)} [${failure.section}] ${failure.error}`);
+    list.appendChild(item);
+  }
+  body.appendChild(list);
 }
 
 async function loadHealth() {
