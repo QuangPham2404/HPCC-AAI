@@ -6,10 +6,12 @@ with the current documents; rebuild regenerates it from scratch (recovery
 and incompatible changes); status reports maintenance state read-only,
 including the lock diagnosis; search runs a read-only semantic retrieval
 (the local test harness for the RAG-04 pipeline); serve runs the query-only
-MCP server exposing retrieve_docs over Streamable HTTP (RAG-05);
-check-lock reports the read-only lock diagnosis (human or JSON);
-release-lock is the explicit administrator recovery of a verified idle
-bundle's leftover lock — never a live owner's lock.
+MCP server exposing retrieve_docs over Streamable HTTP (RAG-05); dashboard
+runs the read-only administrator dashboard for one bundle (RAG-06, on-demand
+loopback process, observation only); check-lock reports the read-only lock
+diagnosis (human or JSON); release-lock is the explicit administrator
+recovery of a verified idle bundle's leftover lock — never a live owner's
+lock.
 
 Exit codes: 0 success (including 'nothing to release' and 'already
 released'); 1 operational failure (including lock conflicts, refusals to
@@ -108,6 +110,25 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "override service.port for this invocation (default: the bundle's "
             "configured port, 8000 if unset)"
+        ),
+    )
+
+    dashboard_parser = subparsers.add_parser(
+        "dashboard",
+        help=(
+            "run the read-only administrator dashboard for a bundle "
+            "(on-demand, loopback only; observation only)"
+        ),
+    )
+    add_bundle(dashboard_parser, "knowledge bundle directory to observe")
+    dashboard_parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        metavar="PORT",
+        help=(
+            "override dashboard.port for this invocation (default: the "
+            "bundle's configured port, 8500 if unset)"
         ),
     )
 
@@ -555,6 +576,18 @@ def main(argv: list[str] | None = None) -> int:
             except KeyboardInterrupt:
                 pass
             print("service stopped; serving lock released", flush=True)
+            return 0
+        if args.command == "dashboard":
+            from .dashboard import run_dashboard
+
+            try:
+                run_dashboard(args.bundle, port=args.port)
+            except KeyboardInterrupt:
+                pass
+            print(
+                "dashboard stopped; no bundle state, lock or service was modified",
+                flush=True,
+            )
             return 0
     except InvalidQueryError as exc:
         print(f"error: {exc}", file=sys.stderr)

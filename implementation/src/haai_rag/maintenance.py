@@ -190,7 +190,16 @@ class StatusReport:
         }
 
 
-def _compare_compatibility(config: Config, manifest: dict[str, Any]) -> tuple[str, str | None]:
+def compare_compatibility(config: Config, manifest: dict[str, Any]) -> tuple[str, str | None]:
+    """Compare the effective configuration against a manifest's persisted
+    indexing signature: ``ok``, ``reindex_required`` (chunking changed) or
+    ``rebuild_required`` (embedding changed).
+
+    Pure read-only lookup reused by sync/status/serve and, since RAG-06, the
+    read-only dashboard (RAG-DASHBOARD-DESIGN.md §5: reuse of existing
+    compatibility helpers — no duplicated compatibility rules).
+    """
+
     current = compatibility_relevant(indexing_signature(config))
     persisted = compatibility_relevant(manifest.get("indexing", {}))
     if persisted.get("embedding") != current.get("embedding"):
@@ -208,6 +217,11 @@ def _compare_compatibility(config: Config, manifest: dict[str, Any]) -> tuple[st
             "sync will reindex all documents",
         )
     return ("ok", None)
+
+
+# Backwards-compatible private alias (identical function; the public name is
+# the RAG-06 dashboard's reuse entry point).
+_compare_compatibility = compare_compatibility
 
 
 def existing_instance_id(config: Config) -> str | None:

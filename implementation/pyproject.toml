@@ -13,6 +13,11 @@ dependencies = [
     "mcp>=1,<2",
     "pypdf==7.4.1",
     "pyyaml==6.0.5",
+    # RAG-06 dashboard: Starlette app + Uvicorn server. Both are already
+    # transitive dependencies of the pinned mcp SDK line; declared here as
+    # direct dependencies at their existing locked versions.
+    "starlette>=1.10,<2",
+    "uvicorn>=0.58",
     # chromadb 1.5.5's built-in MiniLM embedding function requires the
     # pre-1.0 tokenizers API (Tokenizer.enable_truncation); constrain it so
     # the default embedding backend stays usable.

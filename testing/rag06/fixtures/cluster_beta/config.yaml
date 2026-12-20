@@ -1,0 +1,7 @@
+name: beta
+service:
+  port: 8218
+retrieval:
+  top_k: 3
+dashboard:
+  port: 8680

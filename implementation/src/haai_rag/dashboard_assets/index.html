@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HAAI RAG — Administrator Dashboard</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">HAAI RAG <span class="brand-sub">read-only administrator dashboard</span></div>
+  <div class="instance">
+    <span id="instance-name" class="instance-name">…</span>
+    <span id="instance-bundle" class="muted mono"></span>
+  </div>
+  <button id="refresh-btn" type="button" title="Observation only — re-run the scheduled observations now">Refresh observations</button>
+</header>
+<nav aria-label="Dashboard tabs">
+  <button type="button" class="tab active" data-tab="health">System Health</button>
+  <button type="button" class="tab" data-tab="knowledge">Knowledge Base</button>
+</nav>
+
+<main>
+  <!-- ============================== System Health ============================== -->
+  <section id="tab-health" class="tabpanel">
+    <div class="grid-2">
+      <div class="card" id="overall-card">
+        <h2>Overall health</h2>
+        <div class="overall-row">
+          <span id="overall-badge" class="badge">unknown</span>
+          <span id="overall-summary"></span>
+        </div>
+        <div id="last-checked" class="kv-grid"></div>
+      </div>
+      <div class="card" id="operational-card">
+        <h2>Operational status</h2>
+        <div class="kv-grid" id="operational-grid"></div>
+        <p class="note" id="operational-note"></p>
+      </div>
+    </div>
+
+    <div class="card" id="alerts-card">
+      <h2>Administrator attention <span class="muted" id="alerts-count"></span></h2>
+      <p class="note">Seven alert categories (maximum), ordered by severity. Observations only — every recommended action is executed through the existing CLI.</p>
+      <div id="alert-list"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" id="checks-card">
+        <h2>Detailed checks</h2>
+        <table class="table" id="checks-table">
+          <thead><tr><th>Check</th><th>Status</th><th>Detail</th><th>Observed</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="card" id="process-card">
+        <h2>Process / service details</h2>
+        <div class="kv-grid" id="process-grid"></div>
+        <p class="note" id="process-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================== Knowledge Base ============================== -->
+  <section id="tab-knowledge" class="tabpanel" hidden>
+    <div class="grid-3">
+      <div class="card stat"><h2>Indexed documents</h2><div class="stat-value" id="stat-docs">…</div><div class="muted">manifest-recorded</div></div>
+      <div class="card stat"><h2>Recorded chunks</h2><div class="stat-value" id="stat-chunks">…</div><div class="muted">manifest-recorded</div></div>
+      <div class="card stat"><h2>Last recorded update</h2><div class="stat-value small" id="stat-updated">…</div><div class="muted">manifest updated_at</div></div>
+    </div>
+
+    <div class="card" id="pending-card">
+      <h2>Pending changes <span class="badge subtle" id="pending-badge"></span></h2>
+      <div id="pending-body"></div>
+      <p class="note">Pending changes compare discovered supported document paths against the manifest — all outstanding paths, not just recent ones. Same-name file replacements (modified content) are NOT detected by the dashboard; run <code>haai-rag sync</code> to reconcile by content hash. A path present in both is an indexed path, not proof that its content is current.</p>
+    </div>
+
+    <div class="card" id="inventory-card">
+      <h2>Document inventory</h2>
+      <div class="controls">
+        <input id="doc-search" type="search" placeholder="Filter by relative filename…" aria-label="Filter by relative filename">
+        <select id="doc-format" aria-label="Filter by format"><option value="">all formats</option></select>
+        <select id="doc-status" aria-label="Filter by status">
+          <option value="">all statuses</option>
+          <option value="indexed">indexed</option>
+          <option value="added">added (not indexed)</option>
+          <option value="deleted">deleted (still recorded)</option>
+        </select>
+        <span id="doc-count" class="muted"></span>
+      </div>
+      <table class="table" id="doc-table">
+        <thead><tr><th>Document</th><th>Format</th><th>Chunks</th><th>Indexed at</th><th>Status</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="doc-details" class="doc-details"></div>
+      <p class="note">Chunk identifiers and timestamps are manifest-backed metadata. Document contents, stored text and vectors are not available from the dashboard.</p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card" id="composition-card">
+        <h2>Database composition</h2>
+        <p class="note">Documents and recorded chunks by format (manifest-derived; no embedding projection).</p>
+        <div id="composition-body"></div>
+      </div>
+      <div class="card" id="consistency-card">
+        <h2>Index consistency</h2>
+        <div id="consistency-body"></div>
+      </div>
+    </div>
+
+    <div class="card" id="config-card">
+      <h2>Configuration overview</h2>
+      <div id="config-status"></div>
+      <table class="table" id="config-table">
+        <thead><tr><th>Setting</th><th>Effective value</th><th>Source</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="config-notes"></div>
+      <h3>Indexing configuration recorded in the manifest</h3>
+      <div id="persisted-indexing" class="mono small"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span id="generated-at" class="mono"></span>
+  <span class="muted">Observation only — the dashboard never mutates knowledge state, holds locks, opens the database or serves documents. All administrative controls remain CLI-only.</span>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>

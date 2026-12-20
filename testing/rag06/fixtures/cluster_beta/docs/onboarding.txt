@@ -1,0 +1,8 @@
+Beta cluster onboarding
+
+Beta is the second synthetic HAAI instance. Its corpus differs from Alpha
+so that cross-instance isolation can be verified: different documents,
+different configuration, different database and different ports.
+
+Beta runs the same unchanged HAAI software. A second bundle plus a second
+serve process is all it takes to add an instance.

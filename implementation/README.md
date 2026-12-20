@@ -12,7 +12,7 @@ Authoritative documents remain [IDEA.md](../IDEA.md) (product concept), [PLAN.md
 
 - **Manager:** [uv](https://docs.astral.sh/uv/) (single static binary; installs into `~/.local/bin`, no privileges needed).
 - **Interpreter:** uv-managed CPython 3.12 (`~/.local/share/uv/python/`), created natively on each host. The system Python on the PRACE login pod (3.9) cannot run the baseline: the MCP SDK has no installable distribution for it.
-- **Dependencies** (`pyproject.toml`, exact resolution in `uv.lock`): `chromadb` 1.5.5, `langchain-community` 0.4.1, `langchain-text-splitters` (parsing/splitting stack); `pypdf`, `docx2txt`, `markdown`, `docutils` (per-format parsers for PDF, DOCX, Markdown, RST); `pyyaml` (bundle configuration); `mcp` `>=1,<2` (official Python MCP SDK with the design's FastMCP API — mcp 2.x renamed `FastMCP` to `MCPServer`, so the v1 line is pinned deliberately); `tokenizers<1` (chromadb 1.5.5's built-in MiniLM embedding function requires the pre-1.0 tokenizers API).
+- **Dependencies** (`pyproject.toml`, exact resolution in `uv.lock`): `chromadb` 1.5.5, `langchain-community` 0.4.1, `langchain-text-splitters` (parsing/splitting stack); `pypdf`, `docx2txt`, `markdown`, `docutils` (per-format parsers for PDF, DOCX, Markdown, RST); `pyyaml` (bundle configuration); `mcp` `>=1,<2` (official Python MCP SDK with the design's FastMCP API — mcp 2.x renamed `FastMCP` to `MCPServer`, so the v1 line is pinned deliberately); `starlette`/`uvicorn` (RAG-06 dashboard server; already transitive dependencies of the pinned mcp line, declared directly at their locked versions); `tokenizers<1` (chromadb 1.5.5's built-in MiniLM embedding function requires the pre-1.0 tokenizers API).
 
 #### Setup (clean checkout, per host)
 
@@ -38,6 +38,8 @@ bash testing/rag01/run_smoke.sh      # imports, APIs, versions, uv pip check
 bash testing/rag02/run_tests.sh      # RAG-02 suite (build/ingestion/manifest)
 bash testing/rag03/run_tests.sh      # RAG-03 suite (sync/rebuild/status) + RAG-02 regression
 bash testing/rag04/run_tests.sh      # RAG-04 suite (retrieval) + RAG-03/02 regressions
+bash testing/rag05/run_tests.sh      # RAG-05 suite (MCP service, locks) + RAG-04/03/02 regressions
+bash testing/rag06/run_tests.sh      # RAG-06 dashboard suite + RAG-05..02 regressions + smoke
 ```
 
 `testing/rag01/smoke-job.sh` runs the smoke check as a bounded Slurm job (2 CPUs, 4 GiB, 10 min; submit from the repository root with `sbatch -A <project> testing/rag01/smoke-job.sh`).
@@ -85,6 +87,8 @@ my-cluster-rag/
 | `service.host` | `127.0.0.1` | MCP server bind address (effective from RAG-05); loopback by default — bind elsewhere only on an approved, restricted network path (no authentication in the PoC) |
 | `service.port` | `8000` | MCP server port (effective from RAG-05) |
 | `service.endpoint` | `/mcp` | MCP Streamable HTTP endpoint path (effective from RAG-05) |
+| `dashboard.host` | `127.0.0.1` | Dashboard bind address (effective from RAG-06); loopback only, enforced |
+| `dashboard.port` | `8500` | Dashboard port (effective from RAG-06) |
 
 Unsupported selectors, unknown keys, wrong types and invalid ranges are rejected with explicit errors; there is no silent fallback. Storage-path safety rules (see below) are enforced at the same point. Editing files in the bundle never triggers indexing — all maintenance is explicit (RAG-DESIGN.md §5.3).
 
@@ -108,6 +112,49 @@ implementation/.venv/bin/haai-rag status --bundle /path/to/my-cluster-rag
 | `adopt` | Take verified ownership of a pre-ownership-tracking database (adoption procedure; see storage-path safety and ownership below). |
 | `search` | Read-only semantic retrieval (the local test entry for the RAG-04 pipeline): embeds the query with the same default MiniLM space used at ingestion and returns the nearest stored chunks. `--json` prints the structured result contract. |
 | `serve` | Run the query-only MCP server (RAG-05): Streamable HTTP, exactly one tool `retrieve_docs(query)`, bound to one bundle for the process lifetime. Optional `--host`/`--port` override `service.*` for this invocation. Ctrl-C/SIGTERM stops it gracefully and releases the serving lock. |
+| `dashboard` | Run the read-only administrator dashboard (RAG-06): an independent on-demand Starlette/Uvicorn process bound to one bundle, loopback only. Optional `--port` overrides `dashboard.port` for this invocation. Observes health/alerts/knowledge inventory by reusing the existing backend diagnostics; no controls, no database access, no locks, no retrieval queries. Ctrl-C/SIGTERM stops only the dashboard. |
+
+### Read-only administrator dashboard (RAG-06)
+
+`haai-rag dashboard` observes one bundle for an administrator: is the instance
+healthy, and what knowledge is indexed? It is a presentation/observability
+layer only — **the dashboard observes, the CLI controls, the backend enforces**
+(RAG-DASHBOARD-DESIGN.md):
+
+```bash
+implementation/.venv/bin/haai-rag dashboard --bundle /path/to/my-cluster-rag
+implementation/.venv/bin/haai-rag dashboard --bundle /path/to/my-cluster-rag --port 8501
+# browser: http://127.0.0.1:8500
+```
+
+- **Two tabs:** System Health (overall status, operational mode, MCP endpoint
+  observation, the seven alert categories E1–E7 ordered by severity, detailed
+  checks, lock-owner/process details) and Knowledge Base (manifest-recorded
+  document/chunk counts, pending path additions/deletions, searchable document
+  inventory with manifest-backed chunk identifiers, composition by format,
+  effective configuration overview with defaults flagged).
+- **Reuse, not reimplementation:** lock diagnosis comes from the same
+  `check-lock` engine, configuration from the same loader, manifest/ownership/
+  compatibility from the same backend helpers; pending changes are a
+  path-level comparison (no content hashing). Index consistency is
+  deliberately **not** verified from the dashboard — run
+  `haai-rag status` with the service stopped and the bundle idle.
+- **MCP reachability** is a bounded, loopback-only protocol check
+  (initialize + tool discovery, then clean disconnect; never a retrieval). It
+  distinguishes the *configured* endpoint from a *verified live* one:
+  `serve --host/--port` CLI overrides are not observable, and the interface
+  says so rather than fabricating a service failure.
+- **Observation cadence:** lock/owner every 5 s; MCP probe every 15 s while
+  serving is expected; configuration/manifest reloaded on file-metadata change
+  (checked every 30 s); document inventory on first Knowledge Base view,
+  manifest/config change or explicit refresh, cached in between. One
+  process-local cache is shared across requests and browser sessions; work is
+  coalesced and bounded; monitoring stops with the process.
+- **Boundaries:** loopback binding only (enforced), no authentication (PoC
+  scope), no arbitrary file reads or bundle switching over HTTP, all displayed
+  strings rendered as data. Starting or stopping the dashboard never mutates
+  knowledge state and never touches the bundle lock. Full verification
+  procedures: [testing/rag06/README.md](../testing/rag06/README.md).
 
 ### Semantic retrieval interface (RAG-04)
 
@@ -245,6 +292,8 @@ implementation/src/haai_rag/
   lockdiag.py     # read-only lock diagnostics + administrator-controlled recovery (RAG-LOCK-DESIGN)
   retrieve.py     # read-only semantic retrieval pipeline (RAG-04)
   serve.py        # query-only MCP server over Streamable HTTP (RAG-05)
+  dashboard.py    # read-only administrator dashboard (RAG-06)
+  dashboard_assets/  # packaged static HTML/CSS/vanilla-JS frontend (no CDN)
   cli.py          # haai-rag command-line interface
   errors.py       # typed error hierarchy
 ```

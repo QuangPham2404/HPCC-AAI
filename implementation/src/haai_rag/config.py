@@ -9,9 +9,12 @@ working directory.
 The same file configures documents, storage, ingestion, retrieval and — since
 RAG-05 — the MCP service settings (``service.host``, ``service.port``,
 ``service.endpoint``) with safe defaults (loopback binding, conventional
-``/mcp`` endpoint). Service and retrieval settings are read-only for query
-clients; only the administrator edits them, and applying them requires an
-explicit service restart (never reindexing).
+``/mcp`` endpoint). Since RAG-06 it may additionally carry an optional
+``dashboard`` section (``dashboard.host`` loopback-only, ``dashboard.port``)
+for the read-only administrator dashboard; the section is optional and
+dashboard-independent operations ignore it. Service and retrieval settings
+are read-only for query clients; only the administrator edits them, and
+applying them requires an explicit service restart (never reindexing).
 
 Only the approved baseline selections are supported; unsupported selectors are
 rejected with clear errors instead of silently falling back.
@@ -57,7 +60,22 @@ _DEFAULT_SERVICE_HOST = "127.0.0.1"
 _DEFAULT_SERVICE_PORT = 8000
 _DEFAULT_SERVICE_ENDPOINT = "/mcp"
 
-_TOP_LEVEL_KEYS = {"name", "documents", "storage", "ingestion", "retrieval", "service"}
+# Dashboard settings (RAG-06): the optional read-only administrator dashboard
+# is an independent on-demand process with its own loopback-only section in
+# the same unified configuration file. Absent section = defaults.
+_DEFAULT_DASHBOARD_HOST = "127.0.0.1"
+_DEFAULT_DASHBOARD_PORT = 8500
+_LOOPBACK_HOSTS = ("127.0.0.1", "::1", "localhost")
+
+_TOP_LEVEL_KEYS = {
+    "name",
+    "documents",
+    "storage",
+    "ingestion",
+    "retrieval",
+    "service",
+    "dashboard",
+}
 _DOCUMENTS_KEYS = {"directory", "formats"}
 _STORAGE_KEYS = {"directory", "backend"}
 _INGESTION_KEYS = {"chunking", "embedding", "batch_size"}
@@ -65,6 +83,7 @@ _CHUNKING_KEYS = {"strategy", "size", "overlap"}
 _EMBEDDING_KEYS = {"model"}
 _RETRIEVAL_KEYS = {"strategy", "top_k", "distance_threshold"}
 _SERVICE_KEYS = {"host", "port", "endpoint"}
+_DASHBOARD_KEYS = {"host", "port"}
 
 
 @dataclass(frozen=True)
@@ -89,6 +108,8 @@ class Config:
     service_host: str = _DEFAULT_SERVICE_HOST
     service_port: int = _DEFAULT_SERVICE_PORT
     service_endpoint: str = _DEFAULT_SERVICE_ENDPOINT
+    dashboard_host: str = _DEFAULT_DASHBOARD_HOST
+    dashboard_port: int = _DEFAULT_DASHBOARD_PORT
 
     @property
     def manifest_path(self) -> Path:
@@ -106,6 +127,12 @@ class Config:
             "host": self.service_host,
             "port": self.service_port,
             "endpoint": self.service_endpoint,
+        }
+
+    def dashboard_settings(self) -> dict[str, Any]:
+        return {
+            "host": self.dashboard_host,
+            "port": self.dashboard_port,
         }
 
 
@@ -168,6 +195,49 @@ def _endpoint(value: Any, key: str) -> str:
             f"query or fragment), got {value!r}"
         )
     return value
+
+
+def _loopback_host(value: Any, key: str) -> str:
+    """Dashboard bind addresses are restricted to loopback (RAG-DASHBOARD
+    §6): the PoC dashboard has no authentication and must never be exposed
+    on a public interface."""
+
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError(f"'{key}' must be a non-empty string, got {value!r}")
+    if value not in _LOOPBACK_HOSTS:
+        raise ConfigError(
+            f"'{key}' must be a loopback address {list(_LOOPBACK_HOSTS)} "
+            f"(the dashboard has no authentication; loopback only), got {value!r}"
+        )
+    return value
+
+
+def default_settings() -> dict[str, Any]:
+    """Every infrastructure default, for read-only display (dashboard).
+
+    Pure lookup; adding a setting here changes no validation or operation.
+    """
+
+    return {
+        "name": None,
+        "documents.directory": _DEFAULT_DOCUMENTS_DIRECTORY,
+        "documents.formats": list(_DEFAULT_FORMATS),
+        "storage.directory": _DEFAULT_STORAGE_DIRECTORY,
+        "storage.backend": _DEFAULT_STORAGE_BACKEND,
+        "ingestion.chunking.strategy": _DEFAULT_CHUNK_STRATEGY,
+        "ingestion.chunking.size": _DEFAULT_CHUNK_SIZE,
+        "ingestion.chunking.overlap": _DEFAULT_CHUNK_OVERLAP,
+        "ingestion.embedding.model": _DEFAULT_EMBEDDING_MODEL,
+        "ingestion.batch_size": _DEFAULT_BATCH_SIZE,
+        "retrieval.strategy": _DEFAULT_RETRIEVAL_STRATEGY,
+        "retrieval.top_k": _DEFAULT_TOP_K,
+        "retrieval.distance_threshold": _DEFAULT_DISTANCE_THRESHOLD,
+        "service.host": _DEFAULT_SERVICE_HOST,
+        "service.port": _DEFAULT_SERVICE_PORT,
+        "service.endpoint": _DEFAULT_SERVICE_ENDPOINT,
+        "dashboard.host": _DEFAULT_DASHBOARD_HOST,
+        "dashboard.port": _DEFAULT_DASHBOARD_PORT,
+    }
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:
@@ -373,6 +443,15 @@ def load_config(bundle_dir: str | Path) -> Config:
         service.get("endpoint", _DEFAULT_SERVICE_ENDPOINT), "service.endpoint"
     )
 
+    dashboard = _section(data, "dashboard")
+    _reject_unknown(dashboard, _DASHBOARD_KEYS, "'dashboard'")
+    dashboard_host = _loopback_host(
+        dashboard.get("host", _DEFAULT_DASHBOARD_HOST), "dashboard.host"
+    )
+    dashboard_port = _port(
+        dashboard.get("port", _DEFAULT_DASHBOARD_PORT), "dashboard.port"
+    )
+
     _validate_state_paths(
         bundle, documents_directory, storage_directory, bundle / MANIFEST_FILENAME
     )
@@ -396,4 +475,6 @@ def load_config(bundle_dir: str | Path) -> Config:
         service_host=service_host,
         service_port=service_port,
         service_endpoint=service_endpoint,
+        dashboard_host=dashboard_host,
+        dashboard_port=dashboard_port,
     )

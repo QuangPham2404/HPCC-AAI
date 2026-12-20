@@ -902,7 +902,9 @@ dependencies = [
     { name = "mcp" },
     { name = "pypdf" },
     { name = "pyyaml" },
+    { name = "starlette" },
     { name = "tokenizers" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
@@ -916,7 +918,9 @@ requires-dist = [
     { name = "mcp", specifier = ">=1,<2" },
     { name = "pypdf", specifier = "==7.4.1" },
     { name = "pyyaml", specifier = "==6.0.5" },
+    { name = "starlette", specifier = ">=1.10,<2" },
     { name = "tokenizers", specifier = "<1" },
+    { name = "uvicorn", specifier = ">=0.58" },
 ]
 
 [[package]]

@@ -1,0 +1,10 @@
+Alpha quick reference
+
+Common commands:
+  sinfo              show partitions and nodes
+  squeue -u $USER    list your jobs
+  scancel JOBID      cancel a job
+  sacct -j JOBID     show accounting for a job
+
+Support: contact the cluster team through the synthetic helpdesk channel.
+Never share your private keys or one-time codes with anyone.
