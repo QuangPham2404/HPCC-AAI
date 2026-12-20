@@ -1,0 +1,14 @@
+HAAI RAG-06 — review follow-up: live behavior spot-checks (local, real processes)
+Date: 20 December 2026 (UTC) | Commit: b6254e6
+
+1) Healthy serving (real 'haai-rag serve' + dashboard, port 8502):
+   mode: serving | mcp: reachable | instance_verified: True | overall: ok
+   diagnostics: {'recent_failures': [], 'monitoring_active': True, 'last_cycle_at': '...'}
+   Browser render (headless Chromium, both tabs): 14/14 checks PASS, 0 console errors
+   (fu-smoke-health.png / fu-smoke-knowledge.png in /tmp, report fu-smoke-render-report.json)
+
+2) F2 live stop transition (serve SIGTERM):
+   after serve stop - mode: unlocked | mcp: stale | overall: ok
+   E2 active: False | stale_reason: 'no serving lock is actively held (the service stopped,
+   or its owner can no longer be verified)'
+   -> cached 'reachable' correctly invalidated; a legitimate stop raises no alert.

@@ -47,9 +47,9 @@ Evidence should include positive, negative and transition cases; use actual test
 
 ## 2. Progress Report
 
-**Status:** In progress — dashboard implementation milestone complete (agent-verified).  
-**Dashboard milestone:** Agent-verified (DB-AC1–DB-AC7, see below).  
-**Overall RAG-06:** In progress (lead review, documentation, hands-on testing and final PoC acceptance pending).  
+**Status:** In progress — dashboard implementation milestone complete (agent-verified) **and project-lead review follow-up F1–F4 resolved** (see Section 3).  
+**Dashboard milestone:** Agent-verified (DB-AC1–DB-AC7; review follow-up re-verified at commit `b6254e6`).  
+**Overall RAG-06:** In progress (lead re-review of the follow-up, documentation, hands-on testing and final PoC acceptance pending).  
 **Project-lead acceptance:** Pending.
 
 ### Implementation summary (20 December 2026)
@@ -113,3 +113,48 @@ Hosting policy for the login-pod demonstration was confirmed before the run: the
 ### Handover
 
 Implementation, tests, fixtures and evidence are pushed to GitHub main. Tested implementation commit: **`ef5cfe99d96662026ba41f0e718082485a3324cb`** (this handover update is a documentation-only commit on top). Launch/reproduce with `bash testing/rag06/run_tests.sh` (local) and the procedures in [testing/rag06/README.md](../testing/rag06/README.md) (browser evidence + bounded PRACE login-pod demo). The dashboard milestone is agent-verified; overall RAG-06 remains In progress pending lead review and the lead-owned wrap-up above.
+
+## 3. Project-lead review follow-up report (20 December 2026)
+
+**Status:** Review follow-up complete — F1–F4 resolved, all suites re-verified locally and on PRACE.  
+**Tested implementation commit:** **`b6254e6bf55d6b947fc073e687feac510ad2d634`** (pushed to GitHub main, remote SHA verified; PRACE job 3149 ran this exact snapshot).  
+**Overall RAG-06:** Still In progress (lead re-review, documentation, hands-on testing and final PoC acceptance pending).
+
+### Resolution of the findings
+
+**F1 — False interrupted-maintenance and integrity alerts: resolved.**
+`_observe_interrupted_maintenance` now classifies a present staging manifest by the lock context: `in_progress` under a *verified-active* rebuild (the marker belongs to the running swap sequence — no alert), `unverified` when a maintenance lock is held but the owner is unverifiable or a different command is running (labelled *suspected*, no critical alert), `evidence` (critical) when no maintenance is running or the maintenance owner is *confirmed dead* — genuine interruption that outlives its operation. Transient integrity observations during verified active maintenance are likewise no longer false alerts: a missing manifest mid-build is `transitional`, a mid-swap storage absence is `transitional` ownership (E4 inactive, database state unknown), and indexing compatibility is `deferred` (E5 inactive) because the running maintenance is typically applying exactly that change. All affected observations carry explicit transitional/deferred detail, and the existing lock-transition trigger re-evaluates them when maintenance completes (verified: E5 re-fires after completion if the change was not applied; E7 fires only if the staging marker outlives the operation).
+
+**F2 — Incorrect MCP endpoint reporting: resolved.**
+The observer records the identity (host/pid/process-start/acquired-at) of the *verified-active* serving owner under which each probe ran; `_refresh_mcp_validity` marks any cached endpoint observation `stale` (kept, labelled, `instance_verified=False`) the moment the serving owner stops, is replaced or becomes unverifiable. The probe now verifies the responder's identity — the configured endpoint is only reported `reachable` when the responding server identifies as `haai-rag:<instance>` advertising exactly `retrieve_docs`; any other responder is `unverified_responder` and is never presented as verified availability of this instance. E2 no longer infers service failure from an unreachable *configured* endpoint while the actual endpoint is unknown: a live or unverifiable owner with an unresponsive/foreign configured endpoint yields a **warning** carrying the explicit CLI-override ambiguity and a verify-the-actual-endpoint action; **critical** is reserved for a confirmed-dead serving owner, where the service is verifiably down by owner liveness regardless of endpoint. The UI now distinguishes "MCP endpoint (configured)" from "Instance availability", and the API carries `instance_verified` plus the stale reason. Probes remain bounded, loopback-only protocol checks with no retrieval or embedding.
+
+**F3 — Diagnostic failure handling: resolved.**
+Every observation step in `tick()` runs under a containment guard (`_guarded`) and the worker loop itself catches exceptions, so no recoverable failure can terminate monitoring. Unexpected failures are recorded in a bounded diagnostics list (last 5, surfaced as `diagnostics.recent_failures` with section/error/timestamp, rendered in a dedicated card with a monitoring-active indicator) and the affected section is explicitly `failed` (lock/config/manifest/inventory) with automatic retry (failed observations reset their change signatures so the next cycle re-attempts). A failed lock diagnosis is represented as `state: unknown, status: failed` (E1 fires as an unknown lock, the check row shows *failed*), and `_overall_status` now returns `unknown` whenever any section failed — a failed check can never contribute to an overall OK. Malformed configuration and manifest metadata are exercised against a *running* worker in the new tests; the ConfigError/ManifestError paths remain clean invalid/unreadable verdicts, and only unexpected exceptions become `failed`.
+
+**F4 — Incorrect stale document-change reporting: resolved.**
+E6 now distinguishes verified absence (`ok`, fresh: "no pending path changes (verified against the current manifest…)") from unverified states: a stale inventory with last-known pending additions/deletions keeps the warning, prefixed "last known (stale observation — reason)" with the observation time and preserved path lists; a stale inventory without pending changes is "unverified: … last known … no pending path changes" (never a verified claim); deferred (maintenance), failed and unavailable inventories are each labelled unverified with their reason. No content hashing, modified-document detection or synchronization was introduced.
+
+### Changed files and approach
+
+- `implementation/src/haai_rag/dashboard.py` — observation engine and alert derivation only (F1–F4 as above; new `_maintenance_state`, `_serving_owner_signature`, `_refresh_mcp_validity`, `_guarded`/`_record_failure`; reworked `_observe_interrupted_maintenance`, `_observe_probe` identity check, transitional/deferred/failed section states; `_overall_status`/`_overall_summary` failed-aware; diagnostics in `health_payload`).
+- `implementation/src/haai_rag/dashboard_assets/{index.html,style.css,app.js}` — diagnostics card, `failed` badge style, status-label mappings for the new statuses, "Instance availability" row distinguishing configured-endpoint reachability from verified instance availability.
+- `testing/rag06/test_rag06.py` — 21 new deterministic regression tests (`ReviewFollowupTests`) plus updates to the tests whose expected semantics the review corrected.
+- No existing RAG ingestion, retrieval, storage, maintenance, locking, recovery or MCP logic was touched; no new dependencies, alert categories or monitoring infrastructure.
+
+### New regression tests and results
+
+`ReviewFollowupTests` (all passing locally and on PRACE): active rebuild with staging manifest (`in_progress`, no alert; becomes `evidence`/critical once maintenance stops without commit); completed rebuild clears evidence; staging under other active maintenance and under an unverifiable maintenance owner is `unverified` (suspected); staging with a dead maintenance owner is `evidence`; mid-swap storage absence and mid-build missing manifest are transitional (E4 inactive); E5 deferred during maintenance and re-firing after completion; endpoint observation stale on service stop, owner replacement (live second process) and unverifiable owner, with the next scheduled probe re-establishing verified reachability under the new owner; unrelated responder and wrong toolset are `unverified_responder` (warning, never verified availability); lock-diagnostic failure (status failed, E1 fires, overall not OK, diagnostics populated, recovery on the next cycle); worker survives lock/config-loader/manifest failures across live worker ticks with automatic recovery; discovery failure is `failed`, never an empty corpus; stale inventory preserves last-known pending changes (labelled) and is never reported as verified absence; unavailable inventory is not "no pending changes". Updated: active-owner endpoint failure is a warning (never critical) after grace+repeated failures; stale-owner E2 remains critical with owner-liveness evidence; healthy serving asserts `instance_verified`; fake probes identify as the fixture instance.
+
+### Full regression suite results
+
+- **Local (WSL), commit `b6254e6`:** RAG-06 **105/105 OK**; RAG-05 **91/91 OK**; RAG-04 **21/21 OK**; RAG-03 **37/37 OK**; RAG-02 **38/38 OK**; RAG-01 smoke **ALL CHECKS PASSED** + `uv pip check` OK. Evidence: [wsl-rag06-followup.txt](../testing/rag06/evidence/wsl-rag06-followup.txt).
+- **PRACE job 3149** (cpu partition, 4 CPU/8 GiB/20 min, account proj-ops, node hpc-lab-lenovo, state stamp `b6254e6…` = pushed GitHub main): identical results — 105/91/21/37/38 all OK, smoke passed, **suite exit status 0**. Evidence: [prace-rag06-followup-job-3149.txt](../testing/rag06/evidence/prace-rag06-followup-job-3149.txt).
+- Live spot-checks with real `serve`/`dashboard` processes (both tabs browser-rendered, 14/14 checks, zero console errors; service stop → `unlocked | stale | ok` with no false alert): [followup-live-checks.txt](../testing/rag06/evidence/followup-live-checks.txt).
+
+### Re-verified acceptance criteria
+
+DB-AC2 (alert accuracy — the seven categories re-exercised across maintenance/interruption, endpoint and failure scenarios), DB-AC5 (refresh/observation correctness — cadence, caching, failure/backoff and recovery behaviour re-covered by the new deterministic-clock tests) and DB-AC6 (lifecycle/isolation — real-process suite unchanged and green) are re-verified at `b6254e6`; DB-AC1/3/4/7 are covered by the unchanged suites and the live browser render re-run.
+
+### Remaining limitations
+
+Unchanged from the milestone report (index consistency never claimed; loopback-only probing; CLI overrides unobservable; crashes outside the rebuild swap sequence only detected at the next maintenance run; cosmetic mcp-1.30.0 `ClosedResourceError` in serve logs on probe disconnect). No blockers for this follow-up.
