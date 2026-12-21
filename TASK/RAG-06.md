@@ -47,10 +47,10 @@ Evidence should include positive, negative and transition cases; use actual test
 
 ## 2. Progress Report
 
-**Status:** In progress — dashboard implementation milestone complete (agent-verified), review follow-up F1–F4 resolved (Section 3) **and final review patches F2/F3.1–F3.3 resolved** (Section 4).  
+**Status:** Complete — dashboard implementation and review patches agent-verified (Sections 2–4); project-lead final acceptance recorded in Section 5.  
 **Dashboard milestone:** Agent-verified (DB-AC1–DB-AC7; re-verified through the review rounds at commits `b6254e6` and `ea2d327`).  
-**Overall RAG-06:** In progress (lead re-review of the final patches, documentation, hands-on testing and final PoC acceptance pending).  
-**Project-lead acceptance:** Pending.
+**Overall RAG-06:** Complete; RAG PoC 1 functional development closed.  
+**Project-lead acceptance:** 21 December 2026 (Section 5).
 
 ### Implementation summary (20 December 2026)
 
@@ -207,3 +207,47 @@ Unchanged from the milestone report (index consistency never claimed; loopback-o
 ### Remaining limitations / unresolved findings
 
 Unchanged from the previous reports: index consistency is never claimed by the dashboard; MCP probing is loopback-configured-endpoints only; `serve --host/--port` CLI overrides remain unobservable (displayed as explicit ambiguity); crashes outside the rebuild swap sequence are only detected at the next maintenance run; the cosmetic mcp-1.30.0 `ClosedResourceError` in serve logs on probe disconnect. **No unresolved findings from this review round.** Overall RAG-06 is not marked complete — administrator/researcher documentation, personal end-to-end testing and final PoC acceptance remain under the project lead's responsibility.
+
+## 5. Project-lead final acceptance and PoC closeout (21 December 2026)
+
+**Decision:** RAG-06 and RAG PoC 1 functional development are complete and accepted by the project lead. Freeze the current implementation as the functional baseline; performance evaluation and further development require a separate assignment. This closes the RAG workstream (W2.1), not the entire HAAI Layer 1 or researcher-support application.
+
+### Hands-on acceptance evidence (project-lead reported)
+
+| Area | Result |
+| --- | --- |
+| Administrator setup | Initial database build succeeded using four unofficial PRACE test documents spanning PDF, DOCX, Markdown and TXT. |
+| Serving and dashboard | MCP and dashboard ran together on the PRACE test environment; dashboard reported accurate status and verified instance availability. A local port conflict was diagnosed as a separate WSL listener, not a remote service conflict. |
+| Maintenance | Document addition and deletion, pending/unsynchronized path observations, lock behaviour and MCP restart were exercised successfully; dashboard updated accurately. |
+| Researcher access (design AC6) | OpenCode, Codex and Claude Code each retrieved the login-node OS through HAAI RAG and cited the hardware overview PDF, page 1. OpenCode explicitly invoked `retrieve_docs`; Claude also reported the chunk identifier. Expected answer: Rocky Linux 9.8 (Blue Onyx), x86_64, as observed on 21 December 2026. Local agents accessed the PRACE-hosted Streamable HTTP MCP endpoint through SSH forwarding; OpenCode listed the endpoint as connected. |
+| Documentation and UI | [Administrator guide](../docs/ADMIN-GUIDE.md) and [researcher guide](../docs/RESEARCHER-GUIDE.md) completed; researcher setup covers the three tested harnesses. Project lead accepted the refined dashboard for PoC 1 ([RAG-06-UI](RAG-06-UI.md)). |
+
+These are the lead's reported manual observations and supplied client outputs, not a new agent-executed regression run. The exact deployed manual-test commit stamp and raw maintenance logs were not supplied; automated verification provenance remains in Sections 2–4 and the UI task. No private cluster documents, credentials, database or raw probe output are committed.
+
+### Final design acceptance (AC1–AC10)
+
+Acceptance combines prior task-level automated evidence and the lead's manual demonstration; not every negative case was repeated by the lead. See the original [design criteria](../planning/design/RAG-DESIGN.md#10-acceptance-criteria).
+
+| Criterion | Accepted evidence |
+| --- | --- |
+| AC1 Initial ingestion | [RAG-02](RAG-02.md) mixed-format indexing; lead's four-format build. |
+| AC2 Persistence | RAG-02/04 reopen tests and [RAG-05](RAG-05.md) restart tests; lead restart. |
+| AC3 Incremental indexing | [RAG-03](RAG-03.md) add/change/delete/unchanged and rollback tests; lead add/delete workflow. |
+| AC4 Configuration | RAG-02–04 validated defaults, overrides, compatibility and invalid settings; systematic tuning deferred. |
+| AC5 Retrieval | [RAG-04](RAG-04.md) and RAG-05 structured chunk and metadata tests; three grounded agent responses. |
+| AC6 MCP integration | Lead's successful OpenCode remote retrieval, plus Codex and Claude Code. |
+| AC7 Administrative control | RAG-05 query-only tool discovery, schema rejection and mutation-boundary tests. |
+| AC8 Plug-and-play | RAG-04/05 two independent synthetic bundles/databases/configurations, separate MCP processes and no cross-instance retrieval; actual multi-cluster deployment not tested. |
+| AC9 Maintenance | RAG-03/05 rollback, fail-closed locking and explicit recovery tests; lead stop/add/delete/restart workflow. |
+| AC10 Reproducibility | RAG-01 environment evidence, implementation instructions and completed administrator/researcher guides. |
+
+Dashboard DB-AC1–DB-AC7 and UI-AC1–UI-AC3 retain their agent-verified status. Final automated dashboard logic evidence: commit `ea2d327`, PRACE job 3150 (111/111 dashboard tests; RAG-05/04/03/02 91/21/37/38 and RAG-01 smoke passed); presentation-only follow-up: `eb427af`, verified locally with full regression and browser checks. This closeout is documentation-only.
+
+### Accepted limitations and deferred work
+
+- MCP SDK 1.30.0 may emit a cosmetic `ClosedResourceError` when the dashboard disconnects its lightweight protocol probe. In the lead's test the service stayed reachable, dashboard showed verified availability and all three harnesses returned correct grounded answers. Accepted as non-blocking; investigate separately rather than suppressing all errors.
+- Systematic retrieval quality/latency/scale benchmarking, embedding comparisons and configuration tuning (chunking, top-k, distance threshold) are deferred. The manual question demonstrates function, not a measured accuracy or performance benchmark.
+- Authentication, persistent hosting authorization, robust deployment, automated synchronization and wider cluster validation remain future work. No claim of production readiness or official PRACE deployment is made.
+- Earlier documented constraints remain applicable (dashboard does not verify live index consistency, loopback-only probing, CLI endpoint override ambiguity, interrupted-maintenance limitations); any further hardening requires separate approval.
+
+**Final disposition:** Accepted and closed; no implementation or dependency changes, release publication, PRACE changes or new workstream assignment in this closeout. See [PROGRESS.md](../PROGRESS.md) and [RAG implementation plan](../planning/RAG_IMPLEMENTATION_PLAN.md).
