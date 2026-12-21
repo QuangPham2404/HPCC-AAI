@@ -13,7 +13,7 @@ Use this table as the main development map. Complete the work in order and revie
 | Period | Focus | Main activities | Exit milestone | Status |
 | --- | --- | --- | --- | --- |
 | **Week 1 — 14–20 Dec** | Investigation, learning, architecture and implementation preparation | Study AMD; learn unfamiliar concepts through its implementation; decide what to reuse; establish technical architecture; prepare task files and a lightweight agent-development workflow. AskALCF investigation deferred. | **M1:** Ready to delegate implementation. | ☑ |
-| **Week 2 — 21–27 Dec** | Layer 1 development | Implement RAG, skills and software tools according to the agreed architecture. Test components incrementally. | **M2:** Functional and independently tested foundation. | ☐ |
+| **Week 2 — 21–27 Dec** | Layer 1 development | Implement RAG, skills and software tools according to the agreed architecture. Test components incrementally. | **M2:** Functional and independently tested foundation. | ◐ |
 | **Week 3 — 28 Dec–3 Jan** | Harness and application development | Build the lightweight support harness and integrate Layer 1 into a working user assistant. Test as development progresses. | **M3:** End-to-end assistant operational on the test cluster. | ☐ |
 | **Week 4 — 4–10 Jan** | System testing, reporting and buffer | Verify the complete system, resolve issues, document results and prepare the senior update. | **M4:** Validated PoC and report ready. | ☐ |
 | **11 Jan 2027** | Senior update | Send a progress update covering the implementation, demonstration evidence, validation results, limitations and next steps. | **M5:** Update sent to senior. | ☐ |
@@ -82,13 +82,13 @@ The table below is a high-level execution map. RAG stages and dependencies are r
 
 | ID | Workstream | Target outcome | Status |
 | --- | --- | --- | --- |
-| W2.1 | Knowledge Base | Functional pluggable RAG infrastructure for general and cluster-specific documentation. | ☐ |
+| W2.1 | Knowledge Base | Functional pluggable RAG infrastructure for general and cluster-specific documentation. | ☑ (RAG PoC 1 accepted 21 Dec 2026) |
 | W2.2 | Skills Library | Functional reusable general HPC skills and cluster-specific guidance. | ☐ |
 | W2.3 | Software Tools | Functional common capabilities and the necessary test-cluster implementations. | ☐ |
 | W2.4 | Foundation integration | The three components can be accessed coherently through the agreed interfaces, with cluster-specific resources separated from the core. | ☐ |
 | W2.5 | Incremental verification and review | Test each component as it is implemented; record results and address discrepancies before accepting work. | ☐ |
 
-**M2 — Layer 1 operational:** Functional, independently tested shared foundation. Detailed acceptance criteria will follow the Week 1 design.
+**M2 — Layer 1 operational:** Functional, independently tested shared foundation. RAG (W2.1) is complete and accepted; skills, tools and foundation integration remain open. See [RAG implementation plan](planning/RAG_IMPLEMENTATION_PLAN.md) and [PROGRESS.md](PROGRESS.md).
 
 ## 4. Week 3 — Harness and application development
 
@@ -163,4 +163,4 @@ The review is a decision point, not a commitment to begin ARISE on a particular 
 
 ---
 
-**Immediate next step:** Assign [RAG-01 — Environment and Dependency Setup](TASK/RAG-01.md) to the implementation agent. Follow [DEVELOPMENT-WORKFLOW.md](workflow/DEVELOPMENT-WORKFLOW.md); RAG implementation has not started.
+**Immediate next step:** RAG PoC 1 is accepted and closed (21 December 2026). Await the project lead's next workstream decision; do not begin skills/tools or RAG optimization without a new assignment.
