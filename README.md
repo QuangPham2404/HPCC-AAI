@@ -4,7 +4,7 @@
 
 > A modular and extensible agentic AI infrastructure that empowers HPCC administrators to automate routine operations, improve operational accuracy, and reduce manual workload while retaining human oversight over critical decisions.
 
-**Project status:** V2 concept established; implementation planning is the next stage. The capabilities described here are intended capabilities, not deployed functionality.
+**Project status (21 December 2026):** Layer 1 RAG PoC 1 complete and project-lead accepted on the PRACE test cluster. Administrator CLI, read-only dashboard and remote query-only MCP retrieval are functional; OpenCode, Codex and Claude Code were tested. Skills, software tools and the integrated support application remain planned, not deployed. See [PROGRESS.md](PROGRESS.md) and the [RAG acceptance record](TASK/RAG-06.md#5-project-lead-final-acceptance-and-poc-closeout-21-december-2026). This is not a production release.
 
 ## Project overview
 
@@ -88,7 +88,7 @@ Existing cluster-health and diagnostic initiatives remain separate from the curr
 | [RIKEN HPC Agentic SDK](https://github.com/RIKEN-RCCS/HPC-Agentic-SDK) | Modular skills, plugins and facility-specific integrations. |
 | [DOE IRI Facility API](https://github.com/doe-iri/iri-facility-api-python) | Common interfaces and facility-specific adapters. |
 
-Additional foundation, diagnostic, automation and evaluation references are documented in IDEA.md. No implementation dependencies have been finalized.
+Additional foundation, diagnostic, automation and evaluation references are documented in IDEA.md. RAG dependencies are pinned in `implementation/uv.lock`; other foundation components remain to be implemented.
 
 ## Repository structure
 
@@ -106,6 +106,8 @@ Detailed layouts for `implementation/` and `testing/` are decided at the end of 
 | --- | --- |
 | [IDEA.md](IDEA.md) | **Source of truth for HAAI V2.** Detailed product concept, motivation, architecture, cluster independence, foundation components, initial PoC, design principles, evaluation criteria, engineering references and open decisions. |
 | [PLAN.md](PLAN.md) | **Implementation plan.** Weekly roadmap, investigation tasks, architecture decisions and milestones. |
+| [PROGRESS.md](PROGRESS.md) | Current task status, verification records and handover. |
+| [RAG implementation plan](planning/RAG_IMPLEMENTATION_PLAN.md) | Completed RAG stages and deferred work. |
 | [README.md](README.md) | Concise repository introduction and product overview. |
 | [RAG Administrator Guide](docs/ADMIN-GUIDE.md) | PoC operational handbook: CLI, setup, maintenance, settings, dashboard and recovery. |
 | [RAG Researcher Guide](docs/RESEARCHER-GUIDE.md) | Connect an agent harness to HAAI, use the knowledge service and troubleshoot common issues. |
