@@ -34,8 +34,8 @@ Follow the normal local → test → commit → push GitHub workflow. Save compa
 
 ## 2. Progress Report
 
-**Status:** Implemented and agent-verified (UI-AC1–UI-AC3); project-lead visual acceptance pending  
-**Project-lead acceptance:** Pending
+**Status:** Complete — implemented and agent-verified (UI-AC1–UI-AC3).  
+**Project-lead acceptance:** Accepted for PoC 1 (21 December 2026).
 
 ### Work completed
 
@@ -71,3 +71,7 @@ Under `testing/rag06/evidence/` (all new `ui-refinement-` files; nothing overwri
 - Agent visual QA used text-based accessibility snapshots plus programmatic computed-style/contrast/geometry checks (the agent session cannot view images); the screenshots are provided unchanged for human review. Project-lead visual acceptance, administrator/researcher documentation, personal end-to-end testing and overall RAG-06 acceptance remain pending (lead-owned), as does design AC6.
 - The pre-existing `/tmp/rag06-preview` serve (port 8217) and preview dashboard (port 8500) from an earlier session were stopped after evidence collection (the serve process blocks the RAG-06 lifecycle tests' port expectations); restart with the documented commands if needed.
 - Scratch bundles `/tmp/opencode/rag06-ui-bundle` (with a pending-change test document) and `/tmp/opencode/rag06-ui-beta` (with a deliberately corrupted config) are disposable test-only data and may be deleted.
+
+### Project-lead closeout (21 December 2026)
+
+The lead accepted the visual refinement as sufficient for PoC 1 and subsequently exercised the dashboard during the PRACE administrator workflow. No further visual changes are required for this milestone. Overall RAG-06 final acceptance is recorded in [RAG-06 Section 5](RAG-06.md#5-project-lead-final-acceptance-and-poc-closeout-21-december-2026). The earlier pending statements describe the original agent handover, not the current status.
