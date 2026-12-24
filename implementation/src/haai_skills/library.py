@@ -4,7 +4,9 @@ The CLI and the read-only MCP interface are thin adapters over this class
 (SKILLS-DESIGN.md §3); all discovery, validation, maintenance and retrieval
 logic lives in the library core and is shared by both. One ``Library``
 instance is bound to exactly one bundle and never touches another bundle's
-state.
+state. Mutation happens only through the maintenance methods (called by the
+administrator CLI); the retrieval methods are strictly read-only and serve
+active published snapshots only.
 """
 
 from __future__ import annotations
@@ -13,7 +15,38 @@ from pathlib import Path
 
 from .config import Config, load_config
 from .errors import InvalidRequestError
+from .maintenance import (
+    PublishReport,
+    RefreshReport,
+    StatusReport,
+    UnpublishReport,
+    publish as _publish,
+    refresh as _refresh,
+    status as _status,
+    unpublish as _unpublish,
+)
+from .retrieval import (
+    PublishedSkill,
+    SkillDocument,
+    SkillFile,
+    get_skill as _get_skill,
+    get_skill_file as _get_skill_file,
+    list_published as _list_published,
+)
 from .validation import LibraryReport, PackageReport, validate_library
+
+__all__ = [
+    "Library",
+    "LibraryReport",
+    "PackageReport",
+    "PublishReport",
+    "PublishedSkill",
+    "RefreshReport",
+    "SkillDocument",
+    "SkillFile",
+    "StatusReport",
+    "UnpublishReport",
+]
 
 
 class Library:
@@ -45,3 +78,39 @@ class Library:
                 f"package {name!r} not found in {self.config.source_dir}; nothing to validate"
             )
         return package
+
+    def refresh(self) -> RefreshReport:
+        """Reconcile registry and catalogue with the filesystem (never
+        publishes, unpublishes or replaces an active snapshot)."""
+
+        return _refresh(self.config)
+
+    def publish(self, name: str) -> PublishReport:
+        """Validate, stage and activate one skill's new snapshot."""
+
+        return _publish(self.config, name)
+
+    def unpublish(self, name: str) -> UnpublishReport:
+        """Withdraw one skill from publication, retaining editable source."""
+
+        return _unpublish(self.config, name)
+
+    def status(self) -> StatusReport:
+        """Read-only maintenance and integrity report."""
+
+        return _status(self.config)
+
+    def list_published(self) -> list[PublishedSkill]:
+        """Discovery metadata of every active published skill."""
+
+        return _list_published(self.config)
+
+    def get_skill(self, name: str, expected_revision: str | None = None) -> SkillDocument:
+        """Main instructions of the active snapshot of one published skill."""
+
+        return _get_skill(self.config, name, expected_revision)
+
+    def get_skill_file(self, name: str, path: str, expected_revision: str | None = None) -> SkillFile:
+        """One permitted supporting text file of the active snapshot."""
+
+        return _get_skill_file(self.config, name, path, expected_revision)

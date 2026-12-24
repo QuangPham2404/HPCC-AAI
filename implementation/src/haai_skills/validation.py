@@ -362,12 +362,14 @@ def _check_references(
         (warnings if diagnostic.severity == "warning" else errors).append(diagnostic)
 
 
-def validate_package(path: Path, limits: Config) -> PackageReport:
+def validate_package(path: Path, limits: Config, *, name: str | None = None) -> PackageReport:
     """Validate one package directory. Always returns a report (never raises
-    for invalid content); only an unusable bundle configuration propagates."""
+    for invalid content); only an unusable bundle configuration propagates.
+    ``name`` overrides the identity when a copy is validated outside its final
+    directory (publication staging)."""
 
     path = Path(path)
-    name = path.name
+    name = name or path.name
     report = PackageReport(name=name, path=path)
     if not path.exists() and not path.is_symlink():
         report.exists = False

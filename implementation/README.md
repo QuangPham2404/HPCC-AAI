@@ -40,6 +40,8 @@ bash testing/rag03/run_tests.sh      # RAG-03 suite (sync/rebuild/status) + RAG-
 bash testing/rag04/run_tests.sh      # RAG-04 suite (retrieval) + RAG-03/02 regressions
 bash testing/rag05/run_tests.sh      # RAG-05 suite (MCP service, locks) + RAG-04/03/02 regressions
 bash testing/rag06/run_tests.sh      # RAG-06 dashboard suite + RAG-05..02 regressions + smoke
+bash testing/skills01/run_tests.sh   # SKILLS-01 suite (core/validation/CLI) + smoke/dependency check
+bash testing/skills02/run_tests.sh   # SKILLS-02 suite (registry, catalogue, publication, coordination) + SKILLS-01 regression
 ```
 
 `testing/rag01/smoke-job.sh` runs the smoke check as a bounded Slurm job (2 CPUs, 4 GiB, 10 min; submit from the repository root with `sbatch -A <project> testing/rag01/smoke-job.sh`).
@@ -85,7 +87,42 @@ my-cluster-skills/
   CATALOG.md        # generated admin catalogue (never edit, never commit)
 ```
 
-`haai-skills validate --bundle /path/to/my-cluster-skills [name]` runs deterministic structural, syntactical, referential and safety checks on all or one package and exits 0 (valid) or 1 (invalid); `--json` prints the structured report. Validation never executes package scripts. Further maintenance commands and the read-only MCP service are introduced with SKILLS-02 and SKILLS-03.
+`haai-skills validate --bundle /path/to/my-cluster-skills [name]` runs deterministic structural, syntactical, referential and safety checks on all or one package and exits 0 (valid) or 1 (invalid); `--json` prints the structured report. Validation never executes package scripts.
+
+### Administrator CLI (SKILLS-02)
+
+```bash
+implementation/.venv/bin/haai-skills validate  --bundle /path/to/my-cluster-skills [name]   # read-only checks; 0 valid / 1 invalid
+implementation/.venv/bin/haai-skills refresh  --bundle /path/to/my-cluster-skills           # reconcile registry + catalogue
+implementation/.venv/bin/haai-skills publish   --bundle /path/to/my-cluster-skills NAME      # validate, stage, activate a snapshot
+implementation/.venv/bin/haai-skills unpublish --bundle /path/to/my-cluster-skills NAME      # withdraw NAME (source retained)
+implementation/.venv/bin/haai-skills status    --bundle /path/to/my-cluster-skills [--json]  # read-only health/integrity report
+```
+
+| Command | Semantics |
+| --- | --- |
+| `validate [name]` | Deterministic checks on one or all editable packages (structure, safe YAML frontmatter, relative references, package safety). Read-only; records nothing; never executes scripts. |
+| `refresh` | Rescans `skills/`, records validation evidence per package in `registry.json`, removes registry entries of deleted *unpublished* packages, retires leftovers of interrupted publications and regenerates `CATALOG.md`. Never publishes, unpublishes or replaces an active snapshot. |
+| `publish <name>` | Validates the source, stages an independent copy under `published/<name>/.staging-*`, validates exactly that staged material, computes its SHA-256 checksum (the revision), moves it to the immutable location `published/<name>/<revision>/`, activates it by atomically replacing `registry.json`, regenerates the catalogue and retires the previous revision. Invalid source or staged material fails before activation and preserves the previous valid state. |
+| `unpublish <name>` | Deactivates the registry entry first (access removed), regenerates the catalogue, then retires the snapshot. Editable source is retained. |
+| `status` | Read-only report: package/valid/invalid/published counts, published skills with modified, invalid or missing source, registry validity, missing active snapshots, orphaned staging/snapshot directories, unexpected entries in the published tree, lock state and service observation. Exit 1 when an integrity failure exists. |
+
+Typical workflow: copy a package into `skills/` → `validate` → `refresh` (catalogue/registry) → `publish` → later edit the source → `status` shows *source modified* → `publish` activates a new revision (or `unpublish` first for planned downtime) → delete the source and `refresh` to drop a withdrawn entry. Every mutating command holds the instance's exclusive lock only for its own duration, so publication and withdrawal work while the read-only service (SKILLS-03) is running.
+
+#### Publication state, snapshots and recovery boundaries
+
+- `registry.json` is authoritative for which validated snapshot is published; `CATALOG.md` is a derived administrative view (never an access list); the editable `skills/` tree is authoritative for content and is never served.
+- A published snapshot is an independent copy; editing or deleting the source never changes it. `status`/`refresh` surface *source modified*, *source invalid* or *source missing* for published skills, and the active snapshot is retained until explicit `publish`/`unpublish`. A missing active snapshot or an unreadable registry is an integrity failure: retrieval is refused (never a fallback to source) and nothing is repaired automatically — fix the cause, then `publish` again or restore the registry from your own backup.
+- Failures before activation leave the previous valid state untouched. A failure after activation (catalogue generation, retirement of the previous revision) is reported by the command and reconciled by `refresh`; the registry and the valid snapshot, not a stale catalogue, govern retrieval.
+- Leftovers of an interrupted publication (staging directories, unreferenced snapshot directories) are reported by `status` and retired by `refresh`; unexpected files in `published/` are only reported and must be inspected manually.
+
+#### Coordination, locking and its limits
+
+- One stable per-instance lock file, `.haai-skills.lock` in the bundle root, coordinates HAAI processes with native `fcntl.flock()`: mutating commands take an exclusive lock for the duration of the operation; read-only access (the MCP service, `status`) takes a shared lock per observation, so readers always see a complete registry entry with a complete snapshot and a snapshot is never retired while a reader is using it.
+- Acquisition waits a bounded time (`limits.lock_wait_seconds`, default 10 s; readers `limits.read_wait_seconds`, default 5 s) and then fails with an actionable error — a conflicting operation is never silently skipped. Conflicting mutations are therefore serialized or rejected, never interleaved.
+- The kernel releases the lock when the holder exits, crashes or is killed, so there is no stale-lock state, no expiry and no recovery command. **Never delete the lock file** (a new file would be a different inode and would not coordinate with current holders); it is safe to leave in place forever.
+- Verified behaviour: contention, release on exit/kill, shared readers, retirement after readers and per-instance isolation pass with real processes on local ext4 and on the PRACE NFS-backed home filesystem (see `testing/skills02/evidence/`). The mechanism is cooperative between HAAI processes on hosts that share the bundle through one filesystem; it is not a security sandbox and no claim is made for filesystems that do not support `flock` consistently across hosts.
+
 
 ### Knowledge bundles (RAG-DESIGN.md §4, §9.1)
 

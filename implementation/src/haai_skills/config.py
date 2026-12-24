@@ -20,6 +20,7 @@ state.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -364,4 +365,11 @@ def load_config(bundle_dir: str | Path) -> Config:
     _validate_layout(
         bundle, config_path, config.lock_path, source_dir, published_dir, registry_path, catalogue_path
     )
-    return config
+    resolved = dataclasses.replace(
+        config,
+        source_dir=source_dir.resolve(),
+        published_dir=published_dir.resolve(),
+        registry_path=registry_path.resolve(),
+        catalogue_path=catalogue_path.resolve(),
+    )
+    return resolved
