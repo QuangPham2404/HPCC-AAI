@@ -1,0 +1,74 @@
+# SKILLS-04 remote consumer demonstration — official MCP SDK client on the WSL workstation through SSH forwarding to the PRACE login-pod loopback service
+# 2026-12-24T10:00:00Z; test tree ~/haai-skills-test/skills04-5697872 (stamp 5697872326adb1d58498c1b56bbfae7f946c579c); tunnel: ssh -N -L 18011:127.0.0.1:8011 prace-login; service: haai-skills serve --bundle tunnel-bundle (library prace-tunnel-demo, port 8011, hard 15-minute timeout)
+
+## A. smoke client through the tunnel (initialize, four tools, list/search/get/get-file, negative cases)
+=== HAAI Skills MCP smoke client -> http://127.0.0.1:18011/mcp ===
+[PASS] initialize
+[PASS] tool discovery advertises exactly the four read-only tools
+[PASS] list_skills schema takes no arguments
+[PASS] search_skills schema accepts only 'query'
+[PASS] get_skill schema accepts name/expected_revision
+[PASS] get_skill_file schema accepts name/path/expected_revision
+[PASS] list_skills call
+[PASS] list_skills structured result
+[PASS] list_skills metadata only (job-debugging)
+[PASS] list_skills includes revision (job-debugging)
+[PASS] search_skills call
+[PASS] search_skills structured result
+[PASS] search match fields (job-debugging)
+[PASS] no-match search returns an explicit empty result
+[PASS] get_skill(job-debugging)
+[PASS] get_skill returns name/revision/content
+[PASS] get_skill content is the SKILL.md snapshot
+[PASS] get_skill_file(job-debugging, scripts/inspect.sh)
+[PASS] get_skill_file returns path/revision/content
+[PASS] stale expected_revision rejected
+[PASS] stale expected_revision rejected (message mentions 'stale')
+[PASS] unknown skill rejected
+[PASS] empty search query rejected
+[PASS] path traversal rejected
+[PASS] absolute path rejected
+[PASS] maintainer tests not served
+[PASS] maintainer tests not served (message mentions 'tests')
+[PASS] registry file not served
+[PASS] wrong-typed argument rejected
+[PASS] unsupported extra argument rejected
+[PASS] administrative tool name rejected
+[PASS] execution tool name rejected
+ALL SMOKE CHECKS PASSED
+
+## B. researcher workflow through the tunnel: discovery → search → SKILL.md → supporting file with revision check
+initialize -> ok
+list_skills -> [('job-debugging', '5bc62e93705a', 'Scheduler')]
+search_skills('job failed scheduler') -> [('job-debugging', 1.0, ['job', 'failed', 'scheduler'])]
+get_skill -> revision 5bc62e93705a | first body line: # Job Debugging
+get_skill_file(scripts/inspect.sh, expected_revision) -> '#!/bin/bash\necho inspect\n' | revision 5bc62e93705a
+stale expected_revision -> isError: True
+get_skill_file['job-debugging', 'tests/test_x.py'] -> isError: True
+get_skill_file['job-debugging', 'registry.json'] -> isError: True
+publish_skill['x'] -> isError: True
+run_script['job-debugging'] -> isError: True
+
+## C. denied unavailable content: the administrator withdraws the skill on the cluster; the client is refused on the next calls
+unpublished job-debugging; access removed and source retained
+list_skills after withdrawal -> []
+get_skill(withdrawn) -> isError: True | Error executing tool get_skill: skill 'job-debugging' is not published
+get_skill_file(withdrawn) -> isError: True
+search_skills after withdrawal -> []
+
+## D. cleanup: stop the task-owned tunnel and service
+workstation: listeners on 18011: 0
+login pod: task-owned service processes: 2
+login pod: remaining: 0
+bash: line 1: 
+import socket
+s=socket.socket(); s.settimeout(2)
+try:
+    s.connect(("127.0.0.1", 8011)); print("login pod: port 8011 still accepting connections")
+except OSError as e:
+    print("login pod: port 8011 closed (${e.__class__.__name__})"): bad substitution
+login pod: port 8011 closed (ConnectionRefusedError)
+  service     : not reachable at http://127.0.0.1:8011/mcp (no MCP responder within 3s)
+service stopped; no lock, registry or snapshot was modified by the service
+3346 haai-skills04 RUNNING 0:40
+3345             FAILED   00:00:09 

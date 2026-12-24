@@ -1,0 +1,2 @@
+uv.lock changed lines since accepted baseline cf315b9: 0
+# Packaging review (SKILLS-01..04): implementation/pyproject.toml adds the haai_skills wheel package and the haai-skills console script only; every dependency pin and the [project] name 'haai-rag' are unchanged; 'uv sync --locked' accepts the project without modifying the lockfile.

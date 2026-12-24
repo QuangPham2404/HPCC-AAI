@@ -1,0 +1,65 @@
+# SKILLS-04 PRACE verification summary — job 3346, admin scenario and workstation client demonstration
+
+- Exact pushed implementation commit / remote state stamp: `5697872326adb1d58498c1b56bbfae7f946c579c` (GitHub `origin/main` SHA verified identical before synchronization; `git archive` snapshot; `sha256sum -c .haai-manifest` all OK before testing). The handover commit that follows is documentation/evidence only.
+- Test tree: `~/haai-skills-test/skills04-5697872` — fresh user-owned disposable directory on the NFS-backed `$HOME` (`nfs4`), created from the exact commit; environment created natively with `implementation/setup-env.sh` (uv 0.14.0, uv-managed CPython 3.12.16, `uv sync --locked` from the unchanged `uv.lock`; `uv pip check`: all packages compatible; `haai-skills 0.1.0` and `haai-rag 0.1.0` both present).
+- Incident during this task (resolved): the first attempt (job 3345, 09:57) failed within 9 s because the home directory had reached its hard quota (`uv sync` → "Disk quota exceeded (os error 122)"), which left a partially installed environment (`No module named 'yaml'`). The quota was exhausted by the accumulated disposable test trees of SKILLS-01..03 (each ~0.5 GiB with its own environment) whose evidence had already been committed; those task-owned trees were removed, the tree was re-synced and the environment recreated successfully. Job 3345 is recorded here as `FAILED 1:0`; it is not counted as a passing run.
+
+## Full verification job (3346, `cpu`, 4 CPUs, 8 GiB, `COMPLETED 0:0`, 21:03, compute node `hpc-lab-lenovo`)
+
+| Chain | Suite | Result |
+| --- | --- | --- |
+| Skills | SKILLS-04 (independence with RAG/vector modules blocked, fresh `uv sync --locked` reproducibility, facility-name scan, two-bundle portability) | 7 tests, OK |
+| Skills | SKILLS-03 | 19 tests, OK |
+| Skills | SKILLS-02 | 47 tests, OK |
+| Skills | SKILLS-01 | 59 tests, OK |
+| Skills | RAG-01 smoke + `uv pip check` | ALL CHECKS PASSED; all packages compatible |
+| RAG | RAG-06 | 111 tests, OK |
+| RAG | RAG-05 | 91 tests, OK |
+| RAG | RAG-04 | 21 tests, OK |
+| RAG | RAG-03 | 37 tests, OK |
+| RAG | RAG-02 | 38 tests, OK |
+
+Totals on PRACE: Skills 132/132, RAG 298/298. The same chains pass locally on WSL (`wsl-skills04-chain.txt`; the complete RAG chain after the packaging change is recorded in `testing/skills01/evidence/wsl-rag-chain-after-packaging.txt`). Lockfile review: `lockfile-review.txt` (0 changed lines in `uv.lock` since the accepted baseline `cf315b9`).
+
+## End-to-end administrator scenario on the login pod (`prace-skills04-admin-scenario.txt`)
+
+`bash testing/skills04/prace-admin-scenario.sh "$PWD/scenario" 18121 18122` on the exact-commit tree: 43 checks passed, 0 failures, exit 0, in 17 s.
+
+| Step | Observed |
+| --- | --- |
+| Two synthetic bundles with different content and configuration (site B uses a custom layout under `state/` and the `/skills` endpoint) | created, refreshed, published |
+| Invalid package present | `validate` reports it; `publish` of it exits 1; `status --json` shows integrity ok and nothing published |
+| Catalogue | counts three packages, surfaces the invalid package without a broken link, shows published revisions |
+| Two services on separate loopback ports | listening banners; `status` verifies both responders (`haai-skills:site-a`, `haai-skills:site-b`) |
+| Official SDK smoke client | 34 PASS checks against each service; the two services list different content |
+| Live maintenance while both run | dirty source reported, republish → new revision with the previous one retired, revised content served without restart, withdrawal visible on the next calls, republish, removed unpublished entry dropped by `refresh`, final status integrity ok |
+| Isolation | site-b registry and catalogue byte-identical after all site-a mutations; separate lock files (distinct inodes) |
+| Cleanup | no task-owned service process remains, both ports closed, `status` reports *not reachable*, clean stop in the service log, scenario bundles removed |
+
+The same scenario passes on WSL (`wsl-skills04-admin-scenario.txt`).
+
+## Remote consumer demonstration from the workstation (`prace-skills04-tunnel-client.txt`)
+
+A dedicated login-pod service (`haai-skills serve --bundle tunnel-bundle`, library `prace-tunnel-demo`, port 8011, hard 15-minute timeout) was reached from the WSL workstation through `ssh -N -L 18011:127.0.0.1:8011 prace-login` with the official MCP SDK client:
+
+| Check | Observed |
+| --- | --- |
+| Smoke client through the tunnel | ALL SMOKE CHECKS PASSED (initialize, exactly four tools, list/search/get/get-file, stale revision, unknown skill, empty query, traversal, absolute path, maintainer tests, registry, wrong types, extra arguments, administrative and execution tool names) |
+| Discovery → search → `SKILL.md` → supporting file with `expected_revision` | `list_skills` → `job-debugging` (revision, category Scheduler); `search_skills("job failed scheduler")` → `job-debugging` (score 1.0, matched tokens); `get_skill` → `# Job Debugging`; `get_skill_file("scripts/inspect.sh", expected_revision)` → script source as text |
+| Denied unavailable content | stale `expected_revision`, `tests/`, `registry.json`, `publish_skill`, `run_script` → all refused; after the administrator withdrew the skill on the cluster, `list_skills`/`search_skills` returned nothing and `get_skill`/`get_skill_file` were refused |
+| Cleanup | workstation tunnel stopped (no listener on 18011); login-pod service stopped (port 8011 connection refused, `status` → *not reachable*, log ends with "service stopped") |
+
+Harness note: this is official-SDK client evidence, independent of any specific harness or LLM. No agent harness or model was exercised by the agent; the lead's hands-on harness acceptance is separate.
+
+## Criteria
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| S04-1 Reproducibility and preservation | PASS | job 3346 (fresh locked environment on PRACE, both entry points, dependency check, complete RAG chain 298/298); `ReproducibilityTests` (fresh `uv sync --locked`); `lockfile-review.txt` |
+| S04-2 Full lifecycle (AC1–AC5, AC8) | PASS | admin scenario on the login pod + accumulated suites on the compute node |
+| S04-3 Remote consumer (AC6–AC8, AC10–AC11) | PASS | workstation SDK client through the SSH tunnel; harness-level demonstration not run (lead acceptance) |
+| S04-4 Portability (AC9) | PASS | admin scenario (two bundles, same code, differing content, separate registries/catalogues/locks/services, mutation isolation) + `PortabilityTests`; simulated independent-instance portability on one host |
+| S04-5 Full design traceability | PASS | AC1–AC11 matrix in the task progress report; full Skills chain locally and on PRACE |
+| S04-6 Documentation and handover | PASS | `docs/SKILLS-USAGE-GUIDE.md`, implementation README, scenario script, this evidence; all task-owned processes/tunnels/jobs stopped and `~/haai-skills-test` removed |
+
+Cleanup: `~/haai-skills-test` (all disposable test trees, including the scenario and tunnel bundles) was removed after the evidence was collected; no task-owned process, tunnel or Slurm job remains; the uv cache and managed interpreter under `~/.cache`/`~/.local` are the user's shared tooling and were left in place.

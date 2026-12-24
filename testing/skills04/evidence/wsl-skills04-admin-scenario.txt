@@ -1,0 +1,58 @@
+# SKILLS-04 local (WSL) end-to-end administrator scenario (testing/skills04/prace-admin-scenario.sh) — 2026-12-24T10:00:29Z
+=== SKILLS-04 admin scenario — 2026-12-24T09:55:53Z — host DESKTOP-KS50TCH — stamp  ===
+--- 1. two independent synthetic bundles (different content and configuration) ---
+bundles ready
+PASS  two bundles created
+--- 2. validate surfaces the invalid package; publishing it fails safely ---
+PASS  validate reports the invalid package
+PASS  publishing an invalid package exits 1
+PASS  failed publication left no partial state
+--- 3. refresh generates registry and catalogue; publish the valid skills ---
+PASS  refresh site-a
+PASS  refresh site-b (custom layout under state/)
+PASS  catalogue counts three packages
+PASS  catalogue surfaces the invalid package without a broken link
+PASS  publish site-a/job-debugging
+PASS  publish site-a/site-a-storage
+PASS  publish site-b/job-debugging
+PASS  publish site-b/site-b-modules
+PASS  catalogue shows published revisions
+--- 4. start two read-only services on separate loopback ports ---
+PASS  service A listening banner
+PASS  service B listening banner
+PASS  status verifies service A
+PASS  status verifies service B
+--- 5. official SDK smoke client against both services (loopback) ---
+PASS  smoke client service A
+PASS  smoke client service B
+      service A: 34 PASS checks
+      service B: 34 PASS checks
+PASS  service A lists ['job-debugging', 'site-a-storage']
+PASS  service B lists ['job-debugging', 'site-b-modules']
+PASS  the two services expose different content
+--- 6. live maintenance on site A while both services run ---
+PASS  status reports the dirty published skill
+PASS  status names the dirty skill
+PASS  republish site-a/job-debugging (new revision)
+PASS  previous revision retired
+PASS  revised content visible without restart 75bc2fdb6312
+PASS  service A serves the new revision
+PASS  unpublish site-a/site-a-storage while running
+PASS  withdrawn skill no longer listed or retrievable
+PASS  withdrawal visible on the next calls
+PASS  republish site-a/site-a-storage
+PASS  refresh drops the removed unpublished entry
+PASS  final site-a status: integrity ok, 2 published, 0 invalid
+--- 7. publishing in site A never changed site B ---
+PASS  site-b registry byte-identical
+PASS  site-b catalogue byte-identical
+PASS  separate lock files (distinct inodes)
+--- 8. stop both services and verify cleanup ---
+PASS  no task-owned service process remains
+PASS  both loopback ports closed
+PASS  both ports closed
+PASS  status reports the stopped service
+PASS  service A log ends with a clean stop
+--- 9. remove the scenario bundles (disposable synthetic data) ---
+PASS  scenario bundles removed
+=== scenario result: 0 failure(s) — 2026-12-24T09:56:08Z ===

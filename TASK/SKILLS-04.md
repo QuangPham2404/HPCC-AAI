@@ -50,12 +50,37 @@ Required: exact-commit PRACE isolated test copy and two synthetic bundles in a t
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment with the report when work begins. Keep Section 1 unchanged.
-- Status: Not started / In progress / Blocked / Complete
-- Last updated:
-- Implementation summary and files changed:
-- Verification: commands, environments, exact tested implementation SHA and remote state stamp (if applicable), actual outcomes, evidence paths, passed/failed/not-run criteria; record relevant regression outcomes and resource/cleanup checks.
-- Remaining work, limitations and blockers:
-- Handover:
-- Project-lead acceptance: Pending / Accepted (only after explicit project-lead confirmation).
-Update PROGRESS.md and commit/push task-scoped handover before advancement. -->
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 24 December 2026.
+- **Implementation summary and files changed:**
+  - Integration suite `testing/skills04/test_skills04.py` (7 tests): complete administrator lifecycle and MCP service/SDK client with the `haai_rag`, `chromadb` and `langchain` modules blocked from import (AC11); packaging/lockfile checks and a fresh `uv sync --locked` environment reproducing both entry points with `uv pip check`; scan of the reusable package for facility/scheduler names in non-docstring code (AC1/AC9); two-bundle portability with custom layouts, separate registries/catalogues/locks/services and mutation isolation (AC9).
+  - Integration defect found and fixed (within Skills scope): the atomic registry/catalogue writer now creates a missing parent directory — a bundle whose `library.registry`/`library.catalogue` live in a not-yet-existing subdirectory previously failed on its first `refresh`; the CLI additionally reports filesystem errors cleanly (exit 1) instead of a traceback. Both fixes are covered by the new portability test and the complete chain was re-run.
+  - `testing/skills04/run_tests.sh` (Skills-04 suite + complete Skills chain + smoke/dependency check), `prace-job.sh` (adds the complete RAG regression chain), `prace-admin-scenario.sh` (scripted end-to-end administrator scenario with two bundles/services, SDK smoke clients, live maintenance, isolation and cleanup checks; 43 checks).
+  - Documentation: `docs/SKILLS-USAGE-GUIDE.md` (shared setup, administrator workflow incl. configuration table, recovery/diagnostic boundaries and Ctrl+C, serving and SSH forwarding, security boundary, client registration examples marked as instructions, progressive retrieval, troubleshooting, hands-on acceptance checklist, scope/limitations); root README documentation index row; implementation README additions (Skills package layout, verification commands, guide pointer).
+- **Verification:**
+  - Local (WSL, fresh locked 3.12 venv): `bash testing/skills04/run_tests.sh` → 7/7 + 19/19 + 47/47 + 59/59 + smoke (`testing/skills04/evidence/wsl-skills04-chain.txt`); admin scenario 43/43 checks (`wsl-skills04-admin-scenario.txt`).
+  - Exact tested implementation commit: `5697872326adb1d58498c1b56bbfae7f946c579c` (pushed to `origin/main`, remote SHA verified; `git archive` snapshot into the empty `~/haai-skills-test/skills04-5697872`; `sha256sum -c .haai-manifest` all OK; remote state stamp identical). The handover commit following it is documentation/evidence only.
+  - PRACE job 3346 (`cpu`, 4 CPUs, 8 GiB, `COMPLETED 0:0`, 21:03, compute node `hpc-lab-lenovo`): Skills 7 + 19 + 47 + 59 = 132/132, RAG-01 smoke + `uv pip check` passed, complete RAG chain 111 + 91 + 21 + 37 + 38 = 298/298 (`testing/skills04/evidence/prace-skills04-job-3346.txt`).
+  - PRACE login pod (NFSv4.2 home): end-to-end administrator scenario 43/43 checks (`prace-skills04-admin-scenario.txt`); workstation SDK client through SSH forwarding against a bounded login-pod service — smoke client passed, discovery/search/retrieval with revision check, denied unavailable content, clean shutdown (`prace-skills04-tunnel-client.txt`). Summaries: `prace-skills04-summary.txt`; lockfile review: `lockfile-review.txt` (`uv.lock` unchanged since the accepted baseline `cf315b9`).
+  - Incident (resolved): job 3345 failed after 9 s because the home directory had reached its hard quota during environment creation; the earlier task-owned test trees (evidence already committed) were removed, the tree was re-synced and the environment recreated; job 3346 is the verified run. Recorded in the summary; not counted as a pass.
+  - Criteria: S04-1 PASS, S04-2 PASS, S04-3 PASS (SDK client evidence; harness-level demonstration not run), S04-4 PASS (simulated independent-instance portability), S04-5 PASS (matrix below), S04-6 PASS. Not run: agent-harness/LLM demonstration (lead acceptance); cross-physical-cluster deployment (out of scope).
+  - Cleanup: all task-owned services, tunnels and Slurm jobs stopped; `~/haai-skills-test` removed after evidence collection; no RAG bundle, service or environment was touched on PRACE (the RAG suites run in temporary directories).
+- **Design traceability (AC1–AC11):**
+
+| AC | Verification evidence |
+| --- | --- |
+| AC1 Filesystem-based independent library | SKILLS-01 `DiscoveryTests`/`ConfigTests` (empty/populated libraries, manual add/remove, two configuration roots); SKILLS-04 facility-name scan and RAG-module-blocked lifecycle; PRACE jobs 3338, 3346 |
+| AC2 Deterministic validation | SKILLS-01 `FrontmatterTests`, `PackageValidationTests`, `ReferenceTests` (malformed YAML, identity rules, missing/unsafe references, symlinks, limits; script sentinel untouched); PRACE job 3338 |
+| AC3 Catalogue/registry | SKILLS-02 `RegistryTests`, `CatalogueTests` (descriptions, resolvable links, truthful counts and validation/dirty/publication state, refresh without implicit publication); PRACE job 3339; admin scenario |
+| AC4 Per-skill lifecycle | SKILLS-02 `PublicationLifecycleTests` (add→refresh→publish→unpublish→edit→republish→remove, snapshot independence, revision tracking, unrelated skills unchanged); SKILLS-03 live maintenance; admin scenario |
+| AC5 Maintenance and failure safety | SKILLS-02 `FailureSafetyTests`, `InterruptedOperationTests`, `CoordinationTests` (real processes); cross-host flock check (login pod ↔ compute node); SKILLS-03 concurrent retrieval during publication; admin scenario (invalid publication, dirty state) |
+| AC6 MCP discovery/routing | SKILLS-03 `SearchTests`, `LiveServerTests`; SDK smoke client on PRACE (login pod and through the tunnel); withdrawal/update visibility |
+| AC7 On-demand MCP retrieval | SKILLS-02 `ReadCoreTests`; SKILLS-03 `ServiceTests`/`LiveServerTests`; smoke client rejections (stale revision, traversal, absolute path, maintainer tests, registry, unknown/unpublished skill); script sentinel untouched |
+| AC8 CLI and server lifecycle | SKILLS-01/02 CLI tests (six commands via the real entry point); SKILLS-03 lifecycle tests (Ctrl-C/SIGTERM exit 0, bind conflict exit 1, unreadable registry fails closed, status probe); tunnel demonstration |
+| AC9 Portability and isolation | SKILLS-03 `test_two_instances_are_isolated`; SKILLS-04 `PortabilityTests`; admin scenario (two bundles, separate registries/catalogues/locks/services, byte-identical state after mutations in the other) — simulated independent-instance portability |
+| AC10 Test-cluster / client demonstration | Official SDK client from the WSL workstation through SSH forwarding to the PRACE login-pod service (SKILLS-03 and SKILLS-04 evidence); harness-level demonstration pending lead acceptance |
+| AC11 Foundation independence | SKILLS-01 and SKILLS-04 import-block tests (no `haai_rag`/ChromaDB/LangChain); complete lifecycle and MCP service with those modules blocked; no RAG data, service or LLM involved in any Skills test |
+
+- **Remaining work, limitations and blockers:** None blocking. Limitations: PoC scope only (no authentication, persistent hosting, harness integration, semantic search, dashboard or production deployment); portability evidence is two bundles on one host, not multiple physical clusters; harness/LLM behaviour was not exercised by the agent; the PRACE home-directory quota is a shared resource constraint to keep in mind for future test trees (one environment at a time, remove trees after evidence collection).
+- **Handover:** Skills Library PoC 1 implementation complete and agent-verified across SKILLS-01..04; ready for project-lead acceptance using the checklist in `docs/SKILLS-USAGE-GUIDE.md` §6. No work on the Software Tools library or official deployment was performed.
+- **Project-lead acceptance:** Pending.
