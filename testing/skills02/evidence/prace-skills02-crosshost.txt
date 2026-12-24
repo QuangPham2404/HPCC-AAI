@@ -1,0 +1,40 @@
+# Cross-host coordination check on the PRACE NFS-backed home (login pod <-> compute node hpc-lab-lenovo)
+# Run on 2026-12-24 from the exact-commit tree ~/haai-skills-test/skills02-32eb5b3 (stamp 32eb5b34467f740881083d726c301aea2483f534) using testing/skills_common/lock_helper.py.
+# Commands: equivalent to testing/skills02/prace-crosshost.sh, executed step by step over ssh (the driver session is interrupted by srun when run non-interactively, so each step was run as its own bounded command).
+# Holder on the login pod: setsid nohup python lock_helper.py hold <bundle> 150 exclusive; contenders: python lock_helper.py try <bundle> <wait> on the login pod and inside 'srun -A proj-ops -p debug -n 1 -c 1 -t 3 --mem=2G' jobs on the compute node. Holder in direction 2: sbatch --wrap (debug, 1 CPU, 2 GiB, 3 min), cancelled with scancel to simulate a killed holder.
+
+=== cross-host lock check 2026-12-24T09:38:29Z ===
+host(login pod): slurm-login-nscc-79c467c7bc-8r5nq  bundle: /home/pham0094/haai-skills-test/skills02-32eb5b3/xhost-bundle
+bundle ready
+--- direction 1: holder on the login pod, contender in a Slurm job ---
+login-pod holder pid 51462: HELD
+login-pod contender (same host): TIMEOUT 2.01
+compute-node contender while held:
+TIMEOUT 15.14
+TIMEOUT 15.14
+srun: error: hpc-lab-lenovo: tasks 0-1: Exited with exit code 3
+exit status: 3
+--- remaining steps of direction 1 09:38:58 ---
+holder alive: 51462
+login-pod contender while held: TIMEOUT 2.01
+holder after its 150 s lifetime: 1 process(es); log: HELD 
+login-pod contender after holder exit: TIMEOUT 10.04
+compute-node contender after holder exit:
+TIMEOUT 15.03
+srun: error: hpc-lab-lenovo: task 0: Exited with exit code 3
+exit status: 3
+--- direction 1 completion 09:41:25 ---
+holder processes: 0; log: HELD RELEASED 
+login-pod contender after holder exit: ACQUIRED 0.00
+compute-node contender after holder exit:
+ACQUIRED 0.00
+exit status: 0
+--- direction 2: holder inside a Slurm job, contender on the login pod 09:41:31 ---
+holder job: 3343
+job output: HELD
+job node: hpc-lab-lenovo
+login-pod contender while the job holds the lock: TIMEOUT 8.05
+cancelling the holder job (simulates a killed holder on the compute node)
+3343         CANCELLED+   00:01:08 
+login-pod contender after the job was cancelled: ACQUIRED 0.00
+--- done 09:42:42 ---

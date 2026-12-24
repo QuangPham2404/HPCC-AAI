@@ -1,0 +1,44 @@
+# SKILLS-02 PRACE verification summary — jobs 3339 and 3343 (cross-host check)
+
+- Exact pushed commit / remote state stamp: `32eb5b34467f740881083d726c301aea2483f534` (GitHub `origin/main` SHA verified identical before synchronization; `git archive` snapshot; `sha256sum -c .haai-manifest` all OK before testing).
+- Test tree: `~/haai-skills-test/skills02-32eb5b3` — fresh user-owned disposable directory on the NFS-backed `$HOME`; environment created natively with `implementation/setup-env.sh` (uv-managed CPython 3.12.16, `uv sync --locked` from the unchanged `uv.lock`); `haai-skills 0.1.0` and `haai-rag 0.1.0` present.
+- Filesystem: `nfs4` (`vers=4.2`, `local_lock=none`, i.e. `flock` is arbitrated through the NFS lock protocol rather than emulated locally) — recorded in `prace-skills02-job-3339.txt`.
+
+## Suite on the compute node (job 3339, `cpu`, 4 CPUs, 8 GiB, `COMPLETED 0:0`, 12 s)
+
+| Check | Result |
+| --- | --- |
+| SKILLS-02 suite (`testing/skills02`: registry, catalogue, lifecycle, failure injection, real-process coordination, interrupted operations, reader consistency, read-only core path, CLI) | 47 tests, OK |
+| SKILLS-01 regression suite | 59 tests, OK |
+
+These coordination tests use independent interpreter processes on the same compute node, contending for the lock on the NFS-backed bundle: conflicting mutations time out after the bounded wait or wait for the running operation; a killed holder releases the lock; two readers share the lock and block retirement; `unpublish` waits for a reader; separate bundles lock independently; a reader loop during repeated publications only ever observes complete revisions (each read's content marker matches the revision recorded by the publisher).
+
+## Cross-host check (login pod ↔ compute node `hpc-lab-lenovo`, same NFS mount) — `prace-skills02-crosshost.txt`
+
+| Step | Observed |
+| --- | --- |
+| Holder on the login pod (`flock` exclusive, 150 s) | `HELD` |
+| Contender on the login pod while held | `TIMEOUT` after the bounded wait |
+| Contenders in `srun` debug jobs on the compute node while held | `TIMEOUT 15.14` (exit status 3) — the compute node sees the login pod's lock |
+| Holder exits normally after its lifetime | `HELD` → `RELEASED`, no holder process left |
+| Contender on the login pod after release | `ACQUIRED 0.00` |
+| Contender in an `srun` job on the compute node after release | `ACQUIRED 0.00` (exit status 0) |
+| Holder inside a Slurm job on the compute node (job 3343, `sbatch --wrap`, 120 s) | `HELD` on `hpc-lab-lenovo` |
+| Contender on the login pod while the job holds the lock | `TIMEOUT 8.05` — the login pod sees the compute node's lock |
+| Job cancelled with `scancel` (simulated killed holder) | job `CANCELLED`, lock released by the kernel |
+| Contender on the login pod after the cancellation | `ACQUIRED 0.00` |
+
+Scope statement: this verifies `fcntl.flock` coordination between HAAI processes on the two host types of the test cluster sharing the bundle through one NFSv4.2 mount. It is not a claim about other filesystems or a multi-cluster distributed lock; the mechanism remains cooperative (it does not constrain unrelated programs).
+
+## Criteria
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| S02-1 Catalogue and registry (AC3) | PASS | suite (`CatalogueTests`: add/invalid/modify/delete/empty states, descriptions, resolvable links, truthful counts, no implicit publication) |
+| S02-2 Publication lifecycle (AC4) | PASS | suite (`PublicationLifecycleTests`) |
+| S02-3 Failure safety (AC5) | PASS | suite (`FailureSafetyTests`, `InterruptedOperationTests`: validation, staging, activation, catalogue and retirement boundaries) |
+| S02-4 Concurrency (AC5) | PASS | suite (`CoordinationTests`) on the compute node + cross-host check above |
+| S02-5 CLI and regression (AC8 partial) | PASS | suite (`CliMaintenanceTests`, five commands via the real entry point) + SKILLS-01 59/59 |
+| S02-6 Evidence | PASS | this directory |
+
+Cleanup: jobs 3339 and 3343 ended (3343 cancelled by the check itself); the login-pod holder process exited on its own; no persistent service was started. The disposable test trees under `~/haai-skills-test/` remain for the following tasks and are removed at the end of the sequence.

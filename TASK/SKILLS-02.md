@@ -50,12 +50,23 @@ Required on PRACE before this gate: create disposable synthetic packages and run
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment with the report when work begins. Keep Section 1 unchanged.
-- Status: Not started / In progress / Blocked / Complete
-- Last updated:
-- Implementation summary and files changed:
-- Verification: commands, environments, exact tested implementation SHA and remote state stamp (if applicable), actual outcomes, evidence paths, passed/failed/not-run criteria; record relevant regression outcomes and resource/cleanup checks.
-- Remaining work, limitations and blockers:
-- Handover:
-- Project-lead acceptance: Pending / Accepted (only after explicit project-lead confirmation).
-Update PROGRESS.md and commit/push task-scoped handover before advancement. -->
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 24 December 2026.
+- **Implementation summary and files changed:**
+  - `registry.py`: generated `registry.json` (versioned JSON; per skill: state, active revision/checksum, snapshot location, publication/withdrawal timestamps, validation evidence of the last maintenance check and the frontmatter metadata copy needed to describe a skill whose source is missing); strict load-time validation (unreadable/invalid registry is an integrity failure, never silently repaired); atomic same-filesystem replacement (`os.replace` after `fsync`) through `write_registry`.
+  - `catalogue.py`: generated `CATALOG.md` from the scan and registry state — totals, per-skill navigation links (only when `SKILL.md` exists), concise descriptions, optional category/scope, publication state (revision, *source modified*, *source invalid*, *SOURCE MISSING* with snapshot retained), honest validation evidence (passed/failed for the current content, *not validated for current content*, *not yet validated*), diagnostics of invalid packages and integrity discrepancies.
+  - `maintenance.py`: `refresh` (records validation evidence, removes entries of deleted unpublished packages, reports dirty/missing-source/invalid packages, retires interrupted-operation leftovers, regenerates the catalogue; never publishes/unpublishes/replaces an active snapshot); `publish` (validate source → independent staged copy → validate the exact staged material → SHA-256 revision → move to `published/<name>/<revision>/` → atomic registry activation → catalogue → retire the previous revision); `unpublish` (registry deactivation first, catalogue, then retirement; source retained); `status` (read-only observation under the shared lock; exit 1 on integrity failures); observation helper shared by all three.
+  - `locking.py`: per-instance `fcntl.flock` on `.haai-skills.lock` — exclusive for mutating operations, shared per read; bounded waits (`limits.lock_wait_seconds`, `limits.read_wait_seconds`); non-blocking probe for `status`.
+  - `retrieval.py`: read-only core path — `list_published`, `get_skill(name, expected_revision)`, `get_skill_file(name, path, expected_revision)`; registry-checked active state, snapshot containment, revision checks, strict package-relative path policy (no absolute/`..`/hidden/`tests`/URL/backslash paths), symlink refusal, UTF-8 text only, binary-extension and size limits.
+  - `library.py`/`cli.py`: the five maintenance commands (`validate`, `refresh`, `publish`, `unpublish`, `status [--json]`) through the real entry point; exit codes 0/1/2. `config.py` now resolves the library paths after validation. README: administrator workflow, recovery boundaries and coordination limits.
+  - Tests: `testing/skills02/test_skills02.py` (47 tests), real-process helper `testing/skills_common/lock_helper.py`, `run_tests.sh`, `prace-job.sh`, `prace-crosshost.sh` (driver for the cross-host check).
+- **Verification:**
+  - Local (WSL, fresh locked 3.12 venv, ext4): `bash testing/skills02/run_tests.sh` → 47/47 + SKILLS-01 59/59 (`testing/skills02/evidence/wsl-skills02-suite.txt`).
+  - Exact tested implementation commit: `32eb5b34467f740881083d726c301aea2483f534` (pushed, remote SHA verified, `git archive` snapshot into the empty `~/haai-skills-test/skills02-32eb5b3`, `sha256sum -c` all OK, state stamp identical).
+  - PRACE job 3339 (`cpu`, 4 CPUs, 8 GiB, `COMPLETED 0:0`, 12 s, compute node `hpc-lab-lenovo`, NFSv4.2 home with `local_lock=none`): 47/47 + 59/59 with real-process contention, release, interrupted publication and reader consistency on the NFS-backed bundle (`prace-skills02-job-3339.txt`).
+  - Cross-host check (login pod ↔ compute node, same NFS mount; bounded `srun`/`sbatch` debug jobs, task-owned processes only): a login-pod holder blocks compute-node contenders (`TIMEOUT`), both acquire immediately after release; a compute-node job holder blocks the login pod; cancelling the job releases the lock (`prace-skills02-crosshost.txt`). Lock choice and limits documented in `implementation/README.md` ("Coordination, locking and its limits").
+  - Criteria: S02-1 PASS, S02-2 PASS, S02-3 PASS, S02-4 PASS (same-host real processes in the suite; cross-host behaviour verified as described), S02-5 PASS, S02-6 PASS. Not run: nothing required. No multi-filesystem or multi-cluster claim is made.
+  - Cleanup: no persistent service; jobs ended/cancelled by the checks themselves; disposable test trees remain under `~/haai-skills-test/` for the following tasks (removed at the end of the sequence).
+- **Remaining work, limitations and blockers:** None for this task. Notes for later tasks: `status` reports the service as *not observed* until SKILLS-03 adds a bounded probe; validation evidence is recorded by `refresh`/`publish` only; unexpected entries in `published/` are reported, never removed automatically.
+- **Handover:** SKILLS-03 adds keyword search over `list_published`, the four MCP tools over `get_skill`/`get_skill_file` and `serve` (status service probe) on top of this core.
+- **Project-lead acceptance:** Pending.
