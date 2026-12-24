@@ -55,6 +55,38 @@ bash ../testing/rag01/run_smoke.sh
 
 Commit `pyproject.toml` and `uv.lock` together.
 
+## haai-skills — Skills Library package (PoC 1)
+
+`implementation/src/haai_skills/` holds the `haai_skills` package: the reusable, cluster-agnostic Skills Library core (SKILLS-DESIGN.md) — per-instance configuration, filesystem discovery and deterministic validation of Agent Skills packages, and the `haai-skills` administrator CLI. It is shipped by the same uv project and installed into the same locked environment as `haai-rag` (additive packaging: the `haai-rag` package and its entry point are unchanged), but it is independently operable: it never imports `haai_rag`, a vector store, an embedding model or an LLM, and needs no RAG data or service.
+
+### Setup and verification (SKILLS-01)
+
+The standard environment setup installs both entry points; no extra step is needed beyond [Setup](#setup-clean-checkout-per-host):
+
+```bash
+bash implementation/setup-env.sh                       # uv sync --locked installs haai-rag and haai-skills
+implementation/.venv/bin/haai-skills --version         # Skills Library entry point
+implementation/.venv/bin/haai-rag --version            # RAG entry point (unchanged)
+bash testing/skills01/run_tests.sh                     # SKILLS-01 suite + environment smoke/dependency check
+```
+
+A library *bundle* is a directory holding the editable skill packages and generated state, anywhere outside the source tree:
+
+```text
+my-cluster-skills/
+  config.yaml       # optional; every setting has an infrastructure default
+  skills/           # editable canonical skill packages (one directory per skill; an empty directory is valid)
+    job-debugging/
+      SKILL.md      # required: YAML frontmatter (name, description) + Markdown instructions
+      references/   # optional supporting material
+      scripts/      # optional helper source (never executed by the library)
+  published/        # generated active snapshot storage (never edit, never commit)
+  registry.json     # generated publication state (never edit, never commit)
+  CATALOG.md        # generated admin catalogue (never edit, never commit)
+```
+
+`haai-skills validate --bundle /path/to/my-cluster-skills [name]` runs deterministic structural, syntactical, referential and safety checks on all or one package and exits 0 (valid) or 1 (invalid); `--json` prints the structured report. Validation never executes package scripts. Further maintenance commands and the read-only MCP service are introduced with SKILLS-02 and SKILLS-03.
+
 ### Knowledge bundles (RAG-DESIGN.md §4, §9.1)
 
 One bundle directory per RAG instance, anywhere the administrator chooses (outside the source tree):
