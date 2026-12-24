@@ -1,0 +1,224 @@
+stamp: 96d9004e0fe47ad7176c68ab6f52ef3975225771
+3344                haai-skills03  COMPLETED      0:0   00:00:30          4 
+--- job output ---
+=== state stamp ===
+96d9004e0fe47ad7176c68ab6f52ef3975225771
+=== host: hpc-lab-lenovo ===
+Filesystem       Type 1K-blocks    Used Available Use% Mounted on
+<addr>:/home nfs4 209612800 2924544 206688256   2% /home
+=== run SKILLS-03 + SKILLS-02 + SKILLS-01 suites ===
+=== SKILLS-03 suite ===
+test_bind_conflict_fails_with_a_clear_message (test_skills03.LiveServerTests.test_bind_conflict_fails_with_a_clear_message) ... ok
+test_concurrent_retrieval_during_repeated_publication_is_consistent (test_skills03.LiveServerTests.test_concurrent_retrieval_during_repeated_publication_is_consistent) ... /home/pham0094/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
+  self.gen = func(*args, **kwds)
+ok
+test_publication_changes_are_visible_without_restart (test_skills03.LiveServerTests.test_publication_changes_are_visible_without_restart) ... ok
+test_sigint_and_sigterm_stop_cleanly_and_release_the_port (test_skills03.LiveServerTests.test_sigint_and_sigterm_stop_cleanly_and_release_the_port) ... ok
+test_smoke_client_passes_against_the_live_server (test_skills03.LiveServerTests.test_smoke_client_passes_against_the_live_server) ... [PASS] initialize — server=haai-skills:library
+[PASS] tool discovery advertises exactly the four read-only tools — tools=['get_skill', 'get_skill_file', 'list_skills', 'search_skills']
+[PASS] list_skills schema takes no arguments
+[PASS] search_skills schema accepts only 'query'
+[PASS] get_skill schema accepts name/expected_revision
+[PASS] get_skill_file schema accepts name/path/expected_revision
+[PASS] list_skills call — {
+  "skills": [
+    {
+      "name": "job-debugging",
+      "description": "Diagnose failed, pending or timeout batch job
+[PASS] list_skills structured result — 2 skill(s)
+[PASS] list_skills metadata only (job-debugging)
+[PASS] list_skills includes revision (job-debugging)
+[PASS] list_skills metadata only (job-submission)
+[PASS] list_skills includes revision (job-submission)
+[PASS] search_skills call — {
+  "query": "failed job",
+  "matches": [
+    {
+      "name": "job-debugging",
+      "description": "Diagnose failed, pe
+[PASS] search_skills structured result — 2 match(es)
+[PASS] search match fields (job-debugging)
+[PASS] search match fields (job-submission)
+[PASS] no-match search returns an explicit empty result
+[PASS] get_skill(job-debugging) — {
+  "name": "job-debugging",
+  "revision": "dab3a25fbd5082a169417eb14669c262fe3ba30bb8ea093235895f58bd1b2369",
+  "metada
+[PASS] get_skill returns name/revision/content
+[PASS] get_skill content is the SKILL.md snapshot
+[PASS] get_skill_file(job-debugging, scripts/run.sh) — {
+  "name": "job-debugging",
+  "revision": "dab3a25fbd5082a169417eb14669c262fe3ba30bb8ea093235895f58bd1b2369",
+  "path": "scripts/run.sh",
+ 
+[PASS] get_skill_file returns path/revision/content
+[PASS] stale expected_revision rejected — Error executing tool get_skill: stale revision for 'job-debugging': requested 00000000000000000000000000000000000000000000000000000000000000
+[PASS] stale expected_revision rejected (message mentions 'stale') — Error executing tool get_skill: stale revision for 'job-debugging': requested 00000000000000000000000000000000000000000000000000000000000000
+[PASS] unknown skill rejected — Error executing tool get_skill: skill 'does-not-exist' is not published
+[PASS] empty search query rejected — Error executing tool search_skills: query must be a non-empty string
+[PASS] path traversal rejected — Error executing tool get_skill_file: path must not contain empty, '.' or '..' segments
+[PASS] absolute path rejected — Error executing tool get_skill_file: path must be package-relative (no absolute paths, home shortcuts or URLs)
+[PASS] maintainer tests not served — Error executing tool get_skill_file: maintainer tests are not published resources
+[PASS] maintainer tests not served (message mentions 'tests') — Error executing tool get_skill_file: maintainer tests are not published resources
+[PASS] registry file not served — Error executing tool get_skill_file: file not found in the active snapshot: registry.json
+[PASS] wrong-typed argument rejected — Error executing tool get_skill: 1 validation error for get_skillArguments
+name
+  Input should be a valid string [type=string_type, input_val
+[PASS] unsupported extra argument rejected — Error executing tool list_skills: 1 validation error for list_skillsArguments
+include_unpublished
+  Extra inputs are not permitted [type=ext
+[PASS] administrative tool name rejected — Unknown tool: publish_skill
+[PASS] execution tool name rejected — Unknown tool: run_script
+ok
+test_status_reports_verified_liveness_while_running (test_skills03.LiveServerTests.test_status_reports_verified_liveness_while_running) ... ok
+test_two_instances_are_isolated (test_skills03.LiveServerTests.test_two_instances_are_isolated) ... ok
+test_unreadable_registry_fails_closed_before_serving (test_skills03.LiveServerTests.test_unreadable_registry_fails_closed_before_serving) ... ok
+test_invalid_queries_are_rejected (test_skills03.SearchTests.test_invalid_queries_are_rejected) ... ok
+test_no_match_is_explicit (test_skills03.SearchTests.test_no_match_is_explicit) ... ok
+test_only_published_skills_are_discoverable_and_changes_are_visible (test_skills03.SearchTests.test_only_published_skills_are_discoverable_and_changes_are_visible) ... ok
+test_overlapping_concepts_route_to_the_most_relevant_skill (test_skills03.SearchTests.test_overlapping_concepts_route_to_the_most_relevant_skill) ... ok
+test_results_are_bounded_sorted_and_report_matched_tokens (test_skills03.SearchTests.test_results_are_bounded_sorted_and_report_matched_tokens) ... ok
+test_search_never_returns_instructions (test_skills03.SearchTests.test_search_never_returns_instructions) ... ok
+test_tokenize_is_lowercase_and_stops_common_words (test_skills03.SearchTests.test_tokenize_is_lowercase_and_stops_common_words) ... ok
+test_server_exposes_exactly_four_strict_read_only_tools (test_skills03.ServerContractTests.test_server_exposes_exactly_four_strict_read_only_tools) ... ok
+test_service_errors_are_sanitized_request_errors (test_skills03.ServiceTests.test_service_errors_are_sanitized_request_errors) ... ok
+test_service_returns_structured_results (test_skills03.ServiceTests.test_service_returns_structured_results) ... ok
+test_unexpected_filesystem_errors_are_sanitized (test_skills03.ServiceTests.test_unexpected_filesystem_errors_are_sanitized) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 11.558s
+
+OK
+=== SKILLS-02 regression suite ===
+test_catalogue_describes_valid_invalid_and_published_skills (test_skills02.CatalogueTests.test_catalogue_describes_valid_invalid_and_published_skills) ... ok
+test_catalogue_is_regenerated_not_hand_edited (test_skills02.CatalogueTests.test_catalogue_is_regenerated_not_hand_edited) ... ok
+test_catalogue_links_resolve_to_existing_files (test_skills02.CatalogueTests.test_catalogue_links_resolve_to_existing_files) ... ok
+test_empty_library_catalogue (test_skills02.CatalogueTests.test_empty_library_catalogue) ... ok
+test_missing_published_source_is_reported_without_broken_link (test_skills02.CatalogueTests.test_missing_published_source_is_reported_without_broken_link) ... ok
+test_pipes_and_newlines_in_descriptions_are_escaped (test_skills02.CatalogueTests.test_pipes_and_newlines_in_descriptions_are_escaped) ... ok
+test_refresh_detects_add_modify_delete_without_publishing (test_skills02.CatalogueTests.test_refresh_detects_add_modify_delete_without_publishing) ... ok
+test_validation_evidence_is_honest (test_skills02.CatalogueTests.test_validation_evidence_is_honest) ... /home/pham0094/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/contextlib.py:105: DeprecationWarning: Use `streamable_http_client` instead.
+  self.gen = func(*args, **kwds)
+ok
+test_cli_exit_codes_for_failures (test_skills02.CliMaintenanceTests.test_cli_exit_codes_for_failures) ... ok
+test_full_cli_lifecycle (test_skills02.CliMaintenanceTests.test_full_cli_lifecycle) ... ok
+test_status_json_structure (test_skills02.CliMaintenanceTests.test_status_json_structure) ... ok
+test_conflicting_mutation_is_refused_after_bounded_wait (test_skills02.CoordinationTests.test_conflicting_mutation_is_refused_after_bounded_wait) ... /home/pham0094/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=3 encoding='UTF-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/pham0094/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=5 encoding='UTF-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_mutation_waits_for_a_running_operation_and_then_proceeds (test_skills02.CoordinationTests.test_mutation_waits_for_a_running_operation_and_then_proceeds) ... ok
+test_publish_waits_for_a_reader_to_finish (test_skills02.CoordinationTests.test_publish_waits_for_a_reader_to_finish) ... ok
+test_reader_sees_only_complete_revisions_during_repeated_publication (test_skills02.CoordinationTests.test_reader_sees_only_complete_revisions_during_repeated_publication) ... ok
+test_readers_share_the_lock_and_block_retirement (test_skills02.CoordinationTests.test_readers_share_the_lock_and_block_retirement) ... /home/pham0094/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=4 encoding='UTF-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+/home/pham0094/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/case.py:589: ResourceWarning: unclosed file <_io.TextIOWrapper name=7 encoding='UTF-8'>
+  if method() is not None:
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_separate_instances_lock_independently (test_skills02.CoordinationTests.test_separate_instances_lock_independently) ... ok
+test_activation_failure_leaves_previous_snapshot_active_and_reports_orphan (test_skills02.FailureSafetyTests.test_activation_failure_leaves_previous_snapshot_active_and_reports_orphan) ... ok
+test_catalogue_failure_after_activation_is_reported_and_repaired (test_skills02.FailureSafetyTests.test_catalogue_failure_after_activation_is_reported_and_repaired) ... ok
+test_forged_snapshot_path_is_refused (test_skills02.FailureSafetyTests.test_forged_snapshot_path_is_refused) ... ok
+test_invalid_registry_blocks_mutation_and_reading (test_skills02.FailureSafetyTests.test_invalid_registry_blocks_mutation_and_reading) ... ok
+test_missing_active_snapshot_is_an_integrity_failure_not_a_fallback (test_skills02.FailureSafetyTests.test_missing_active_snapshot_is_an_integrity_failure_not_a_fallback) ... ok
+test_refresh_never_touches_unexpected_entries (test_skills02.FailureSafetyTests.test_refresh_never_touches_unexpected_entries) ... ok
+test_staging_failure_preserves_previous_state (test_skills02.FailureSafetyTests.test_staging_failure_preserves_previous_state) ... ok
+test_unpublish_removes_access_before_retirement_and_reports_retirement_failure (test_skills02.FailureSafetyTests.test_unpublish_removes_access_before_retirement_and_reports_retirement_failure) ... ok
+test_crash_between_rename_and_activation_is_safe (test_skills02.InterruptedOperationTests.test_crash_between_rename_and_activation_is_safe) ... ok
+test_killed_lock_holder_releases_the_lock (test_skills02.InterruptedOperationTests.test_killed_lock_holder_releases_the_lock) ... ok
+test_add_refresh_publish_unpublish_edit_republish_remove (test_skills02.PublicationLifecycleTests.test_add_refresh_publish_unpublish_edit_republish_remove) ... ok
+test_publication_checksum_matches_snapshot_and_revision_is_content_address (test_skills02.PublicationLifecycleTests.test_publication_checksum_matches_snapshot_and_revision_is_content_address) ... ok
+test_publication_validates_staged_material_not_earlier_check (test_skills02.PublicationLifecycleTests.test_publication_validates_staged_material_not_earlier_check) ... ok
+test_publish_requires_valid_existing_source (test_skills02.PublicationLifecycleTests.test_publish_requires_valid_existing_source) ... ok
+test_publishing_one_skill_leaves_others_untouched (test_skills02.PublicationLifecycleTests.test_publishing_one_skill_leaves_others_untouched) ... ok
+test_republishing_unchanged_content_is_a_noop (test_skills02.PublicationLifecycleTests.test_republishing_unchanged_content_is_a_noop) ... ok
+test_snapshot_is_independent_from_source_edits (test_skills02.PublicationLifecycleTests.test_snapshot_is_independent_from_source_edits) ... ok
+test_source_is_never_served_even_when_known (test_skills02.PublicationLifecycleTests.test_source_is_never_served_even_when_known) ... ok
+test_binary_and_symlink_targets_are_refused (test_skills02.ReadCoreTests.test_binary_and_symlink_targets_are_refused) ... ok
+test_get_skill_file_returns_named_resources_separately (test_skills02.ReadCoreTests.test_get_skill_file_returns_named_resources_separately) ... ok
+test_get_skill_returns_snapshot_markdown_with_revision (test_skills02.ReadCoreTests.test_get_skill_returns_snapshot_markdown_with_revision) ... ok
+test_list_published_returns_only_published_metadata (test_skills02.ReadCoreTests.test_list_published_returns_only_published_metadata) ... ok
+test_oversized_file_is_rejected_by_the_effective_limit (test_skills02.ReadCoreTests.test_oversized_file_is_rejected_by_the_effective_limit) ... ok
+test_reads_never_mutate_state (test_skills02.ReadCoreTests.test_reads_never_mutate_state) ... ok
+test_stale_revision_is_rejected (test_skills02.ReadCoreTests.test_stale_revision_is_rejected) ... ok
+test_unpublished_and_unknown_skills_are_refused_by_name (test_skills02.ReadCoreTests.test_unpublished_and_unknown_skills_are_refused_by_name) ... ok
+test_unsafe_and_denied_paths (test_skills02.ReadCoreTests.test_unsafe_and_denied_paths) ... ok
+test_absent_registry_is_none_and_invalid_registry_is_an_error (test_skills02.RegistryTests.test_absent_registry_is_none_and_invalid_registry_is_an_error) ... ok
+test_atomic_write_leaves_no_temporary_files (test_skills02.RegistryTests.test_atomic_write_leaves_no_temporary_files) ... ok
+test_entry_validation (test_skills02.RegistryTests.test_entry_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 47 tests in 13.590s
+
+OK
+=== SKILLS-01 regression suite ===
+test_console_script_is_installed_alongside_rag (test_skills01.CliTests.test_console_script_is_installed_alongside_rag) ... ok
+test_invalid_configuration_exit_code (test_skills01.CliTests.test_invalid_configuration_exit_code) ... ok
+test_missing_skills_directory_is_reported (test_skills01.CliTests.test_missing_skills_directory_is_reported) ... ok
+test_subprocess_entry_point_matches_in_process_results (test_skills01.CliTests.test_subprocess_entry_point_matches_in_process_results) ... ok
+test_validate_all_valid (test_skills01.CliTests.test_validate_all_valid) ... ok
+test_validate_all_with_invalid_package (test_skills01.CliTests.test_validate_all_with_invalid_package) ... ok
+test_validate_json_output (test_skills01.CliTests.test_validate_json_output) ... ok
+test_validate_one_package (test_skills01.CliTests.test_validate_one_package) ... ok
+test_validate_unknown_package_is_a_usage_error (test_skills01.CliTests.test_validate_unknown_package_is_a_usage_error) ... ok
+test_config_is_resolved_independently_of_cwd (test_skills01.ConfigTests.test_config_is_resolved_independently_of_cwd) ... ok
+test_custom_configuration_and_relative_path_resolution (test_skills01.ConfigTests.test_custom_configuration_and_relative_path_resolution) ... ok
+test_defaults_without_config_file (test_skills01.ConfigTests.test_defaults_without_config_file) ... ok
+test_missing_or_non_directory_bundle_is_rejected (test_skills01.ConfigTests.test_missing_or_non_directory_bundle_is_rejected) ... ok
+test_overlapping_layouts_are_rejected (test_skills01.ConfigTests.test_overlapping_layouts_are_rejected) ... ok
+test_paths_outside_the_bundle_are_rejected (test_skills01.ConfigTests.test_paths_outside_the_bundle_are_rejected) ... ok
+test_symlink_escape_is_rejected (test_skills01.ConfigTests.test_symlink_escape_is_rejected) ... ok
+test_two_bundles_have_independent_configuration (test_skills01.ConfigTests.test_two_bundles_have_independent_configuration) ... ok
+test_unknown_keys_are_rejected (test_skills01.ConfigTests.test_unknown_keys_are_rejected) ... ok
+test_wrong_types_and_ranges_are_rejected (test_skills01.ConfigTests.test_wrong_types_and_ranges_are_rejected) ... ok
+test_discovery_never_imports_rag_or_vector_store_modules (test_skills01.DiscoveryTests.test_discovery_never_imports_rag_or_vector_store_modules) ... ok
+test_empty_skills_directory_is_valid (test_skills01.DiscoveryTests.test_empty_skills_directory_is_valid) ... ok
+test_manual_add_and_remove_are_reflected (test_skills01.DiscoveryTests.test_manual_add_and_remove_are_reflected) ... ok
+test_missing_skills_directory_is_an_explicit_error (test_skills01.DiscoveryTests.test_missing_skills_directory_is_an_explicit_error) ... ok
+test_package_metadata_is_parsed_from_frontmatter (test_skills01.DiscoveryTests.test_package_metadata_is_parsed_from_frontmatter) ... ok
+test_populated_library_is_discovered_in_deterministic_order (test_skills01.DiscoveryTests.test_populated_library_is_discovered_in_deterministic_order) ... ok
+test_two_libraries_do_not_share_packages (test_skills01.DiscoveryTests.test_two_libraries_do_not_share_packages) ... ok
+test_bom_is_tolerated (test_skills01.FrontmatterTests.test_bom_is_tolerated) ... ok
+test_duplicate_keys_are_rejected (test_skills01.FrontmatterTests.test_duplicate_keys_are_rejected) ... ok
+test_invalid_yaml_is_reported (test_skills01.FrontmatterTests.test_invalid_yaml_is_reported) ... ok
+test_minimal_and_full_frontmatter (test_skills01.FrontmatterTests.test_minimal_and_full_frontmatter) ... ok
+test_missing_or_unclosed_frontmatter (test_skills01.FrontmatterTests.test_missing_or_unclosed_frontmatter) ... ok
+test_non_mapping_frontmatter_is_rejected (test_skills01.FrontmatterTests.test_non_mapping_frontmatter_is_rejected) ... ok
+test_unsafe_tags_are_not_constructed (test_skills01.FrontmatterTests.test_unsafe_tags_are_not_constructed) ... ok
+test_files_in_skills_directory_are_surfaced_as_invalid (test_skills01.NonDirectoryEntriesTests.test_files_in_skills_directory_are_surfaced_as_invalid) ... ok
+test_checksum_is_deterministic_and_content_sensitive (test_skills01.PackageValidationTests.test_checksum_is_deterministic_and_content_sensitive) ... ok
+test_description_bounds (test_skills01.PackageValidationTests.test_description_bounds) ... ok
+test_empty_body_is_invalid (test_skills01.PackageValidationTests.test_empty_body_is_invalid) ... ok
+test_invalid_directory_name (test_skills01.PackageValidationTests.test_invalid_directory_name) ... ok
+test_invalid_names (test_skills01.PackageValidationTests.test_invalid_names) ... ok
+test_malformed_yaml (test_skills01.PackageValidationTests.test_malformed_yaml) ... ok
+test_metadata_category_fallback (test_skills01.PackageValidationTests.test_metadata_category_fallback) ... ok
+test_missing_name_or_description (test_skills01.PackageValidationTests.test_missing_name_or_description) ... ok
+test_missing_skill_md (test_skills01.PackageValidationTests.test_missing_skill_md) ... ok
+test_name_directory_mismatch (test_skills01.PackageValidationTests.test_name_directory_mismatch) ... ok
+test_optional_field_types_and_lengths (test_skills01.PackageValidationTests.test_optional_field_types_and_lengths) ... ok
+test_resource_limits (test_skills01.PackageValidationTests.test_resource_limits) ... ok
+test_special_hidden_and_malformed_entries (test_skills01.PackageValidationTests.test_special_hidden_and_malformed_entries) ... ok
+test_symlinks_are_rejected_anywhere (test_skills01.PackageValidationTests.test_symlinks_are_rejected_anywhere) ... ok
+test_undeclared_directories_are_allowed (test_skills01.PackageValidationTests.test_undeclared_directories_are_allowed) ... ok
+test_unknown_frontmatter_key_is_a_warning (test_skills01.PackageValidationTests.test_unknown_frontmatter_key_is_a_warning) ... ok
+test_valid_package_with_optional_resources (test_skills01.PackageValidationTests.test_valid_package_with_optional_resources) ... ok
+test_validation_never_executes_scripts (test_skills01.PackageValidationTests.test_validation_never_executes_scripts) ... ok
+test_code_span_paths_into_package_directories_are_checked (test_skills01.ReferenceTests.test_code_span_paths_into_package_directories_are_checked) ... ok
+test_external_anchors_and_directories_are_accepted (test_skills01.ReferenceTests.test_external_anchors_and_directories_are_accepted) ... ok
+test_maintainer_test_files_are_not_reference_checked (test_skills01.ReferenceTests.test_maintainer_test_files_are_not_reference_checked) ... ok
+test_missing_reference_is_reported (test_skills01.ReferenceTests.test_missing_reference_is_reported) ... ok
+test_references_in_supporting_markdown_are_checked (test_skills01.ReferenceTests.test_references_in_supporting_markdown_are_checked) ... ok
+test_references_to_maintainer_tests_warn (test_skills01.ReferenceTests.test_references_to_maintainer_tests_warn) ... ok
+test_unsafe_references_are_reported (test_skills01.ReferenceTests.test_unsafe_references_are_reported) ... ok
+
+----------------------------------------------------------------------
+Ran 59 tests in 1.275s
+
+OK
+=== suite exit status: 0 ===

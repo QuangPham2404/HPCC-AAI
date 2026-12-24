@@ -1,0 +1,144 @@
+# SKILLS-03 PRACE login-pod loopback service demonstration with SSH forwarding — 2026-12-24T09:48:10Z
+# test tree: ~/haai-skills-test/skills03-96d9004 (stamp 96d9004e0fe47ad7176c68ab6f52ef3975225771)
+
+## 1. disposable synthetic bundle on the login pod (fixture helper from the synced tree)
+bundle ready: demo-bundle
+refreshed library /home/pham0094/haai-skills-test/skills03-96d9004/demo-bundle (registry and catalogue regenerated)
+  registry  : /home/pham0094/haai-skills-test/skills03-96d9004/demo-bundle/registry.json
+  catalogue : /home/pham0094/haai-skills-test/skills03-96d9004/demo-bundle/CATALOG.md
+published job-debugging at revision a813ea4de13f460ee7dca951bfe890c8054fac30c64cb00fa46b3e7649bf8d96
+  snapshot  : published/job-debugging/a813ea4de13f460ee7dca951bfe890c8054fac30c64cb00fa46b3e7649bf8d96
+  lock      : acquired and released normally
+published module-management at revision e9c1a48d46654f4aadac197c26bf2366f3d454ba5a9fcd1ccc07b4a95906e394
+  snapshot  : published/module-management/e9c1a48d46654f4aadac197c26bf2366f3d454ba5a9fcd1ccc07b4a95906e394
+  lock      : acquired and released normally
+port 8011 free on the login pod
+
+## 2. start the service on the login pod loopback (detached, hard 15-minute timeout, task-owned)
+haai-skills serve: read-only Skills MCP service for prace-demo
+  bundle    : /home/pham0094/haai-skills-test/skills03-96d9004/demo-bundle
+  endpoint  : http://<addr>:8011/mcp  (Streamable HTTP)
+  tools     : list_skills, search_skills, get_skill, get_skill_file
+  state     : 2 published skill(s); registry /home/pham0094/haai-skills-test/skills03-96d9004/demo-bundle/registry.json
+  lock      : none held (each call takes the shared lock only while reading)
+  stop      : Ctrl-C or SIGTERM (foreground process; no daemon)
+[12/24/26 09:48:12] INFO     StreamableHTTP       streamable_http_manager.py:164
+  published   : /home/pham0094/haai-skills-test/skills03-96d9004/demo-bundle/published
+  packages    : 2 found, 2 valid, 0 invalid; 2 published, 0 unpublished
+  attention   : 0 published with modified source, 0 published with invalid source, 0 published with missing source
+  integrity   : 0 missing active snapshots, 0 orphaned staging directories, 0 orphaned snapshots, 0 unexpected published entries
+  lock        : free
+  service     : live at http://<addr>:8011/mcp (verified responder 'haai-skills:prace-demo' with the four read-only tools)
+
+## 3. status on the login pod (bounded probe) and smoke client on the login-pod loopback
+=== HAAI Skills MCP smoke client -> http://<addr>:8011/mcp ===
+[PASS] initialize — server=haai-skills:prace-demo
+[PASS] tool discovery advertises exactly the four read-only tools — tools=['get_skill', 'get_skill_file', 'list_skills', 'search_skills']
+[PASS] list_skills schema takes no arguments
+[PASS] search_skills schema accepts only 'query'
+[PASS] get_skill schema accepts name/expected_revision
+[PASS] get_skill_file schema accepts name/path/expected_revision
+[PASS] list_skills call — {
+[PASS] list_skills structured result — 2 skill(s)
+[PASS] list_skills metadata only (job-debugging)
+[PASS] list_skills includes revision (job-debugging)
+[PASS] list_skills metadata only (module-management)
+[PASS] list_skills includes revision (module-management)
+[PASS] search_skills call — {
+[PASS] search_skills structured result — 1 match(es)
+[PASS] search match fields (job-debugging)
+[PASS] no-match search returns an explicit empty result
+[PASS] get_skill(job-debugging) — {
+[PASS] get_skill returns name/revision/content
+[PASS] get_skill content is the SKILL.md snapshot
+[PASS] get_skill_file(job-debugging, references/checklist.md) — {
+[PASS] get_skill_file returns path/revision/content
+[PASS] stale expected_revision rejected — Error executing tool get_skill: stale revision for 'job-debugging': requested 00000000000000000000000000000000000000000000000000000000000000
+[PASS] stale expected_revision rejected (message mentions 'stale') — Error executing tool get_skill: stale revision for 'job-debugging': requested 00000000000000000000000000000000000000000000000000000000000000
+[PASS] unknown skill rejected — Error executing tool get_skill: skill 'does-not-exist' is not published
+[PASS] empty search query rejected — Error executing tool search_skills: query must be a non-empty string
+[PASS] path traversal rejected — Error executing tool get_skill_file: path must not contain empty, '.' or '..' segments
+[PASS] absolute path rejected — Error executing tool get_skill_file: path must be package-relative (no absolute paths, home shortcuts or URLs)
+[PASS] maintainer tests not served — Error executing tool get_skill_file: maintainer tests are not published resources
+[PASS] maintainer tests not served (message mentions 'tests') — Error executing tool get_skill_file: maintainer tests are not published resources
+[PASS] registry file not served — Error executing tool get_skill_file: file not found in the active snapshot: registry.json
+[PASS] wrong-typed argument rejected — Error executing tool get_skill: 1 validation error for get_skillArguments
+[PASS] unsupported extra argument rejected — Error executing tool list_skills: 1 validation error for list_skillsArguments
+[PASS] administrative tool name rejected — Unknown tool: publish_skill
+[PASS] execution tool name rejected — Unknown tool: run_script
+ALL SMOKE CHECKS PASSED
+
+## 4. SSH forwarding from the developer workstation (task-owned tunnel pid 44252: ssh -N -L 18011:<addr>:8011 prace-login) and the SDK smoke client from WSL through the tunnel
+=== HAAI Skills MCP smoke client -> http://<addr>:18011/mcp ===
+[PASS] initialize — server=haai-skills:prace-demo
+[PASS] tool discovery advertises exactly the four read-only tools — tools=['get_skill', 'get_skill_file', 'list_skills', 'search_skills']
+[PASS] list_skills schema takes no arguments
+[PASS] search_skills schema accepts only 'query'
+[PASS] get_skill schema accepts name/expected_revision
+[PASS] get_skill_file schema accepts name/path/expected_revision
+[PASS] list_skills call — {
+[PASS] list_skills structured result — 2 skill(s)
+[PASS] list_skills metadata only (job-debugging)
+[PASS] list_skills includes revision (job-debugging)
+[PASS] list_skills metadata only (module-management)
+[PASS] list_skills includes revision (module-management)
+[PASS] search_skills call — {
+[PASS] search_skills structured result — 1 match(es)
+[PASS] search match fields (job-debugging)
+[PASS] no-match search returns an explicit empty result
+[PASS] get_skill(job-debugging) — {
+[PASS] get_skill returns name/revision/content
+[PASS] get_skill content is the SKILL.md snapshot
+[PASS] get_skill_file(job-debugging, references/checklist.md) — {
+[PASS] get_skill_file returns path/revision/content
+[PASS] stale expected_revision rejected — Error executing tool get_skill: stale revision for 'job-debugging': requested 00000000000000000000000000000000000000000000000000000000000000
+[PASS] stale expected_revision rejected (message mentions 'stale') — Error executing tool get_skill: stale revision for 'job-debugging': requested 00000000000000000000000000000000000000000000000000000000000000
+[PASS] unknown skill rejected — Error executing tool get_skill: skill 'does-not-exist' is not published
+[PASS] empty search query rejected — Error executing tool search_skills: query must be a non-empty string
+[PASS] path traversal rejected — Error executing tool get_skill_file: path must not contain empty, '.' or '..' segments
+[PASS] absolute path rejected — Error executing tool get_skill_file: path must be package-relative (no absolute paths, home shortcuts or URLs)
+[PASS] maintainer tests not served — Error executing tool get_skill_file: maintainer tests are not published resources
+[PASS] maintainer tests not served (message mentions 'tests') — Error executing tool get_skill_file: maintainer tests are not published resources
+[PASS] registry file not served — Error executing tool get_skill_file: file not found in the active snapshot: registry.json
+[PASS] wrong-typed argument rejected — Error executing tool get_skill: 1 validation error for get_skillArguments
+[PASS] unsupported extra argument rejected — Error executing tool list_skills: 1 validation error for list_skillsArguments
+[PASS] administrative tool name rejected — Unknown tool: publish_skill
+[PASS] execution tool name rejected — Unknown tool: run_script
+ALL SMOKE CHECKS PASSED
+
+## 5. live maintenance while the service runs (CLI on the login pod, observation from WSL through the tunnel)
+### 5a. unpublish job-debugging
+unpublished job-debugging; access removed and source retained
+  retired   : published/job-debugging/a813ea4de13f460ee7dca951bfe890c8054fac30c64cb00fa46b3e7649bf8d96
+  lock      : acquired and released normally
+list_skills via tunnel -> ['module-management']
+get_skill(job-debugging) via tunnel -> isError: True | Error executing tool get_skill: skill 'job-debugging' is not published
+get_skill_file(module-management, references/env.md) via tunnel -> '# Environment\n\nUse the site module tool.\n'
+### 5b. edit the source and republish (new revision) while the service keeps running
+  attention   : 0 published with modified source, 0 published with invalid source, 0 published with missing source
+  service     : live at http://<addr>:8011/mcp (verified responder 'haai-skills:prace-demo' with the four read-only tools)
+published job-debugging at revision 1a45ab14a4df5057426b892699516be5dce524bbc444f4bfc93936d488df6518
+  snapshot  : published/job-debugging/1a45ab14a4df5057426b892699516be5dce524bbc444f4bfc93936d488df6518
+list_skills via tunnel -> ['job-debugging', 'module-management']
+get_skill(job-debugging) via tunnel -> revision 1a45ab14a4df | revised content: True
+search_skills('failed job') via tunnel -> ['job-debugging']
+
+## 6. cleanup: stop the task-owned tunnel and service
+stopping local tunnel pid 44254
+local tunnel processes remaining: 3
+task-owned server processes on the login pod: 2 (52704
+53024)
+remaining demo server processes: 1
+port 8011 listeners on the login pod: 0
+  lock        : free
+  service     : live at http://<addr>:8011/mcp (verified responder 'haai-skills:prace-demo' with the four read-only tools)
+                             │   144                    │                       
+                             ╰──────────────────────────╯                       
+                             ClosedResourceError                                
+(correction: the previous kill matched the driver shell; the task-owned service processes are the timeout wrapper 52706 and its child 52707)
+remaining processes matching the demo service: 0
+tcp connect <addr>:8011 -> ConnectionRefusedError [Errno 111] Connection refused
+  lock        : free
+  service     : not reachable at http://<addr>:8011/mcp (no MCP responder within 3s)
+                             shutting down                                      
+service stopped; no lock, registry or snapshot was modified by the service

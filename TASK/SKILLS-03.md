@@ -49,12 +49,21 @@ Required: on PRACE run bounded loopback-only server smoke test with synthetic fi
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment with the report when work begins. Keep Section 1 unchanged.
-- Status: Not started / In progress / Blocked / Complete
-- Last updated:
-- Implementation summary and files changed:
-- Verification: commands, environments, exact tested implementation SHA and remote state stamp (if applicable), actual outcomes, evidence paths, passed/failed/not-run criteria; record relevant regression outcomes and resource/cleanup checks.
-- Remaining work, limitations and blockers:
-- Handover:
-- Project-lead acceptance: Pending / Accepted (only after explicit project-lead confirmation).
-Update PROGRESS.md and commit/push task-scoped handover before advancement. -->
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 24 December 2026.
+- **Implementation summary and files changed:**
+  - `search.py`: deterministic bounded keyword search over published metadata only (name/description/category/scope): lowercase word tokens with a stopword list, exact-token and prefix matching, phrase bonus, scores in [0, 1], ordering by score then name, matched tokens reported, `limits.max_search_results` bound with a `truncated` flag, explicit empty result for no match, query validation against `limits.max_query_chars`. No vector store, embeddings or LLM.
+  - `service.py`: stateless read-only service layer used by the MCP tools — `list_skills`, `search_skills`, `get_skill(name, expected_revision)`, `get_skill_file(name, path, expected_revision)`; argument checks, sanitized errors (bundle path replaced by `<bundle>`), unknown tool names rejected; no caching so publication changes are visible to the next call.
+  - `serve.py`: `haai-skills serve` — FastMCP (pinned `mcp` SDK, Streamable HTTP) exposing exactly the four tools with strict schemas (`extra='forbid'`), fail-closed readiness (unreadable registry), foreground lifecycle with SIGINT/SIGTERM → exit 0, clear bind-failure error, non-loopback warning, no lock held for the service lifetime; `probe_service` — bounded loopback MCP initialization + tool discovery for `status` that reports only verified liveness (`live … verified responder … four tools`, `not reachable`, `another responder … not verified`; non-loopback binds are not probed).
+  - `cli.py`/`maintenance.py`: `serve [--host] [--port]` command; `status` reports the bounded service observation.
+  - Tests: `testing/skills03/test_skills03.py` (19 tests: search, service layer, server contract, real `serve` subprocesses with the official SDK client, live maintenance, concurrent retrieval during publication, SIGINT/SIGTERM/bind-conflict/readiness failures, status liveness, two-instance isolation); shared `testing/skills_common/mcp_smoke_client.py`; `run_tests.sh` (complete accumulated Skills chain), `prace-job.sh`, `README.md` (serving procedure, smoke client, SSH forwarding, client registration examples for OpenCode/Codex/Claude Code marked as instructions, progressive-disclosure workflow). Implementation README: "Remote MCP service (SKILLS-03)" section.
+- **Verification:**
+  - Local (WSL, fresh locked 3.12 venv): `bash testing/skills03/run_tests.sh` → SKILLS-03 19/19 + SKILLS-02 47/47 + SKILLS-01 59/59 (`testing/skills03/evidence/wsl-skills03-chain.txt`).
+  - Exact tested implementation commit: `96d9004e0fe47ad7176c68ab6f52ef3975225771` (pushed, remote SHA verified, `git archive` snapshot into the empty `~/haai-skills-test/skills03-96d9004`, manifest verified, state stamp identical).
+  - PRACE job 3344 (`cpu`, 4 CPUs, 8 GiB, `COMPLETED 0:0`, 30 s): 19/19 + 47/47 + 59/59 on the compute node, including real server subprocesses and SDK clients over loopback (`prace-skills03-job-3344.txt`).
+  - PRACE login-pod loopback demonstration with SSH forwarding: synthetic bundle published; `serve` on the login pod loopback (detached, hard 15-minute timeout); `status` verified the live responder; SDK smoke client passed on the login pod and, through `ssh -N -L 18011:127.0.0.1:8011`, from the WSL workstation; `unpublish`, source edit and `publish` executed with the CLI while the service ran were observed from WSL on the next calls without restart; tunnel and service stopped, port closed, `status` → `not reachable` (`prace-skills03-loginpod-tunnel-smoke.txt`, `prace-skills03-summary.txt`).
+  - Criteria: S03-1 PASS, S03-2 PASS, S03-3 PASS, S03-4 PASS, S03-5 PASS, S03-6 PASS. Not run: no agent harness/LLM was exercised (SDK client evidence only; harness acceptance is separate).
+  - Cleanup: tunnel and service stopped by the task; no persistent process; Slurm jobs ended on their own; disposable test trees remain for SKILLS-04 (removed at the end of the sequence).
+- **Remaining work, limitations and blockers:** None for this task. Notes: the service probe verifies identity and tool set on loopback only; harness-level client registration examples are instructions, not executed tests; the cosmetic SDK `ClosedResourceError` line on abrupt client disconnects appears in serve logs (known from RAG-05).
+- **Handover:** SKILLS-04 performs the final verification (full Skills chain, RAG regression chain, portability, admin scenario, remote client demonstration, documentation and AC traceability) on top of the complete implementation.
+- **Project-lead acceptance:** Pending.
