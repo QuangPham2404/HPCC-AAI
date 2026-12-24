@@ -1,0 +1,81 @@
+# SKILLS-01 local (WSL) RAG regression chain — AFTER the additive packaging change (pyproject.toml: + src/haai_skills wheel package, + haai-skills console script; uv.lock unchanged)
+# interpreter: fresh venv from the committed uv.lock at working tree of 9b107eb (UV_PROJECT_ENVIRONMENT=/tmp/opencode/skills01/skills-venv uv sync --locked → exit 0, lockfile unchanged)
+# python: Python 3.12.16
+# uv: uv 0.14.0 (x86_64-unknown-linux-gnu)
+# entry points: haai-rag haai-skills 
+# mcp/pyyaml: 1.30.0 6.0.5
+
+=== RAG chain: python=/tmp/opencode/skills01/skills-venv/bin/python ===
+Python 3.12.16
+=== rag06 (2026-12-24T09:12:26Z) ===
+  self.gen = func(*args, **kwds)
+.................................................
+----------------------------------------------------------------------
+Ran 111 tests in 98.139s
+
+OK
+--- rag06 exit: 0
+=== rag05 (2026-12-24T09:13:59Z) ===
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+............................................................
+----------------------------------------------------------------------
+Ran 91 tests in 149.920s
+
+OK
+--- rag05 exit: 0
+=== rag04 (2026-12-24T09:16:21Z) ===
+.....................
+----------------------------------------------------------------------
+Ran 21 tests in 30.104s
+
+OK
+--- rag04 exit: 0
+=== rag03 (2026-12-24T09:16:50Z) ===
+.....................................
+----------------------------------------------------------------------
+Ran 37 tests in 90.879s
+
+OK
+--- rag03 exit: 0
+=== rag02 (2026-12-24T09:18:15Z) ===
+......................................
+----------------------------------------------------------------------
+Ran 38 tests in 56.187s
+
+OK
+--- rag02 exit: 0
+=== rag01 smoke ===
+    },
+    "status": "ok"
+  },
+  "langchain_text_splitters": {
+    "detail": {
+      "chunks": 8,
+      "max_chunk_chars": 35,
+      "splitter": "RecursiveCharacterTextSplitter"
+    },
+    "status": "ok"
+  },
+  "mcp_sdk": {
+    "detail": {
+      "protocol_version": "2025-11-25",
+      "server_class": "FastMCP"
+    },
+    "status": "ok"
+  },
+  "runtime": {
+    "detail": {
+      "implementation": "CPython",
+      "in_virtual_env": true,
+      "machine": "x86_64",
+      "python": "3.12.16",
+      "system": "Linux"
+    },
+    "status": "ok"
+  }
+}
+ALL CHECKS PASSED
+Using Python 3.12.16 environment at: skills-venv
+Checked 118 packages in 4ms
+All installed packages are compatible
+=== done 2026-12-24T09:19:10Z ===

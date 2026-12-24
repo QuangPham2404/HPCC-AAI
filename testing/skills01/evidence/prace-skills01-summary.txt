@@ -1,0 +1,34 @@
+# SKILLS-01 PRACE verification summary — job 3338
+
+- Scheduler record: job 3338 `haai-skills01`, account `proj-ops`, `cpu` partition, 4 CPUs / 8 GiB requested, `COMPLETED 0:0`, elapsed 20:45, compute node `hpc-lab-lenovo`.
+- Exact pushed commit / remote state stamp: `9b107eb360f80607721d50fe3d7f6868bd32cc09` (GitHub `origin/main` SHA verified identical before synchronization; the archive was produced with `git archive` from that commit and the extracted tree was verified with `sha256sum -c .haai-manifest` — all OK — before testing).
+- Test tree: `~/haai-skills-test/skills01-9b107eb` — a fresh user-owned disposable directory on the NFS-backed `$HOME` (`nfs4`), created for this run; no existing RAG bundle, service or venv was touched.
+- Environment (login pod, short setup): `bash implementation/setup-env.sh` → uv 0.14.0, uv-managed CPython 3.12.16, `uv sync --locked` from the committed `uv.lock` (unchanged by the packaging change) in ~3 s (warm cache). Console scripts `haai-skills 0.1.0` and `haai-rag 0.1.0` both execute; `import haai_skills.cli` loads no `haai_rag`, `chromadb` or `langchain` module.
+- Import-independence probe on the login pod: `python -c "import sys, haai_skills.cli; print([m for m in sys.modules if m.startswith(('haai_rag','chromadb','langchain'))])"` → `[]`.
+
+## Results (compute node, `bash testing/skills01/run_tests.sh` then the complete RAG chain)
+
+| Check | Result |
+| --- | --- |
+| SKILLS-01 suite (`testing/skills01`) | 59 tests, OK |
+| RAG-01 environment smoke + `uv pip check` | ALL CHECKS PASSED; all installed packages compatible |
+| RAG-06 suite | 111 tests, OK |
+| RAG-05 suite | 91 tests, OK |
+| RAG-04 suite | 21 tests, OK |
+| RAG-03 suite | 37 tests, OK |
+| RAG-02 suite | 38 tests, OK |
+| Suite exit status | 0 |
+
+| Criterion | Status | Evidence |
+| --- | --- | --- |
+| S01-1 Approved shared stack; preserved RAG baseline | PASS | Fresh locked 3.12 environment created natively on PRACE from the committed lock; lockfile unchanged by the additive packaging change; both entry points execute; complete RAG regression chain passes after the change (this file) and passed before it locally (`wsl-rag-chain-before-packaging.txt`). |
+| S01-2 Standalone discovery and configuration | PASS | 59/59 suite on the PRACE compute node (NFS-backed filesystem), including empty/populated libraries, manual add/remove and two independent configuration roots. |
+| S01-3 Format validation | PASS | Same suite: valid packages, malformed YAML, missing/invalid name/description, mismatched identity, missing SKILL.md, missing/unsafe references, symlinks, limits; script sentinel untouched. |
+| S01-4 CLI and real environment | PASS | `validate` one/all via the installed entry point and `python -m haai_skills`; exit codes 0/1/2; fixtures generated in temporary directories. |
+| S01-5 Incremental evidence and handover | PASS | `testing/skills01/evidence/`; reproducible invocation `bash testing/skills01/run_tests.sh` / `sbatch -A <project> testing/skills01/prace-job.sh`. |
+
+Not run on PRACE: nothing required by SKILLS-01. Cross-host filesystem coordination is exercised in SKILLS-02.
+
+Cleanup: no persistent process or service was started; the Slurm job ended on its own; the disposable test tree was left in place for the following Skills tasks and will be removed at the end of the sequence.
+
+Full job output: `prace-skills01-job-3338.txt` (NFS server address sanitized).

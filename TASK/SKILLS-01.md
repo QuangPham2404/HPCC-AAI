@@ -48,12 +48,21 @@ Run fresh-environment setup/import/CLI and lightweight representative discovery/
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment with the report when work begins. Keep Section 1 unchanged.
-- Status: Not started / In progress / Blocked / Complete
-- Last updated:
-- Implementation summary and files changed:
-- Verification: commands, environments, exact tested implementation SHA and remote state stamp (if applicable), actual outcomes, evidence paths, passed/failed/not-run criteria; record relevant regression outcomes and resource/cleanup checks.
-- Remaining work, limitations and blockers:
-- Handover:
-- Project-lead acceptance: Pending / Accepted (only after explicit project-lead confirmation).
-Update PROGRESS.md and commit/push task-scoped handover before advancement. -->
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 24 December 2026.
+- **Implementation summary and files changed:**
+  - New independently importable package `implementation/src/haai_skills/` (`config.py`, `discovery`/`validation.py`, `frontmatter.py`, `library.py`, `cli.py`, `errors.py`, `__init__.py`, `__main__.py`): per-instance `config.yaml` with infrastructure defaults (`library.*`, `server.*`, `limits.*`), bundle-confined and non-overlapping path resolution enforced at load time; deterministic discovery of `skills/` entries (sorted, invalid entries surfaced, empty directory valid, missing directory an explicit error); safe PyYAML frontmatter parsing (safe loader only, duplicate keys refused, BOM tolerated) with the Agent Skills field constraints plus optional HAAI `category`/`scope`; validation covering structure (required `SKILL.md`, identity rules, name/directory match, duplicate identity), syntax (fields, types, lengths, empty body), references (inline/reference-style links and backtick paths rooted at package directories; external URLs/anchors skipped; missing/unsafe/hidden references reported; maintainer-test references warned) and package safety (no symlinks anywhere, no special files, no hidden or malformed names, bounded depth/path length/file count/file size/package size); deterministic SHA-256 content checksum per package for later change detection; `haai-skills validate [name] [--json]` CLI with exit codes 0/1/2.
+  - Additive packaging: `implementation/pyproject.toml` adds `src/haai_skills` to the wheel packages and the `haai-skills` console script; the `haai-rag` package, its entry point and every dependency pin are unchanged and `uv.lock` did not change (`uv sync --locked` accepted the project as-is). Both entry points install into the same locked environment.
+  - Tests `testing/skills01/test_skills01.py` (59 tests) with shared synthetic-fixture helpers in `testing/skills_common/fixtures.py`; runner `testing/skills01/run_tests.sh` (suite + RAG-01 smoke + `uv pip check`) and bounded Slurm script `testing/skills01/prace-job.sh` (adds the complete RAG regression chain).
+  - `implementation/README.md`: setup/verification instructions for the new entry point and the bundle layout.
+- **Verification:**
+  - Environments: WSL (uv 0.14.0, uv-managed CPython 3.12.16) with fresh task-scoped venvs created natively from the committed lock via `UV_PROJECT_ENVIRONMENT=… uv sync --locked` (the RAG development venv was not modified); PRACE login pod + compute node `hpc-lab-lenovo` with `implementation/setup-env.sh` (same uv/Python, mcp 1.30.0, PyYAML 6.0.5).
+  - Baseline before the packaging change (WSL, commit `cf315b9`): RAG-06 111, RAG-05 91, RAG-04 21, RAG-03 37, RAG-02 38 tests OK + smoke (`testing/skills01/evidence/wsl-rag-chain-before-packaging.txt`).
+  - After the change (WSL, working tree of `9b107eb`, fresh venv, lockfile unchanged, `uv pip check` clean): same chain, 298 tests OK + smoke (`wsl-rag-chain-after-packaging.txt`); SKILLS-01 suite 59/59 (`wsl-skills01-suite.txt`). `haai_skills` imports without `haai_rag`/ChromaDB/LangChain (asserted in a subprocess test).
+  - Exact tested implementation commit: `9b107eb360f80607721d50fe3d7f6868bd32cc09` (pushed to `origin/main`, remote SHA verified; `git archive` snapshot transferred to the empty `~/haai-skills-test/skills01-9b107eb`, `sha256sum -c .haai-manifest` all OK, remote state stamp identical).
+  - PRACE job 3338 (`cpu`, 4 CPUs, 8 GiB, 20:45, `COMPLETED 0:0`): SKILLS-01 suite 59/59 on the NFS-backed filesystem, smoke + dependency check passed, RAG-06 111 / RAG-05 91 / RAG-04 21 / RAG-03 37 / RAG-02 38 OK (`testing/skills01/evidence/prace-skills01-job-3338.txt`, `prace-skills01-summary.txt`).
+  - Criteria: S01-1 PASS, S01-2 PASS, S01-3 PASS, S01-4 PASS, S01-5 PASS. Not run: nothing required by this task.
+  - Cleanup/resources: no persistent process or service; the job ended on its own; only the disposable user-owned test tree under `~/haai-skills-test/` was created (kept for the subsequent Skills tasks, removed at the end of the sequence).
+- **Remaining work, limitations and blockers:** None for this task. Design notes for later tasks: hidden entries and symlinks inside packages are rejected by validation; unknown frontmatter keys produce warnings; `validate` is read-only and records no evidence (validation evidence is recorded by `refresh`/`publish`).
+- **Handover:** SKILLS-02 builds on `haai_skills.library.Library` (add maintenance/retrieval methods), `haai_skills.validation` (checksums) and the CLI conventions established here.
+- **Project-lead acceptance:** Pending.
