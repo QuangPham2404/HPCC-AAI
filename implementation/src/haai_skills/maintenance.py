@@ -440,6 +440,8 @@ def unpublish(config: Config, name: str) -> UnpublishReport:
 def status(config: Config) -> StatusReport:
     """Read-only maintenance report under the shared lock."""
 
+    from .serve import probe_service
+
     observation = observe(config)
     integrity_ok = not (
         observation.registry_error
@@ -451,6 +453,6 @@ def status(config: Config) -> StatusReport:
     return StatusReport(
         observation=observation,
         lock_free=lock_is_free(config),
-        service="not observed (no service probe in this version)",
+        service=probe_service(config),
         integrity_ok=integrity_ok,
     )

@@ -42,6 +42,7 @@ bash testing/rag05/run_tests.sh      # RAG-05 suite (MCP service, locks) + RAG-0
 bash testing/rag06/run_tests.sh      # RAG-06 dashboard suite + RAG-05..02 regressions + smoke
 bash testing/skills01/run_tests.sh   # SKILLS-01 suite (core/validation/CLI) + smoke/dependency check
 bash testing/skills02/run_tests.sh   # SKILLS-02 suite (registry, catalogue, publication, coordination) + SKILLS-01 regression
+bash testing/skills03/run_tests.sh   # SKILLS-03 suite (search, MCP service, live maintenance) + SKILLS-02/01 regressions
 ```
 
 `testing/rag01/smoke-job.sh` runs the smoke check as a bounded Slurm job (2 CPUs, 4 GiB, 10 min; submit from the repository root with `sbatch -A <project> testing/rag01/smoke-job.sh`).
@@ -107,7 +108,7 @@ implementation/.venv/bin/haai-skills status    --bundle /path/to/my-cluster-skil
 | `unpublish <name>` | Deactivates the registry entry first (access removed), regenerates the catalogue, then retires the snapshot. Editable source is retained. |
 | `status` | Read-only report: package/valid/invalid/published counts, published skills with modified, invalid or missing source, registry validity, missing active snapshots, orphaned staging/snapshot directories, unexpected entries in the published tree, lock state and service observation. Exit 1 when an integrity failure exists. |
 
-Typical workflow: copy a package into `skills/` → `validate` → `refresh` (catalogue/registry) → `publish` → later edit the source → `status` shows *source modified* → `publish` activates a new revision (or `unpublish` first for planned downtime) → delete the source and `refresh` to drop a withdrawn entry. Every mutating command holds the instance's exclusive lock only for its own duration, so publication and withdrawal work while the read-only service (SKILLS-03) is running.
+Typical workflow: copy a package into `skills/` → `validate` → `refresh` (catalogue/registry) → `publish` → later edit the source → `status` shows *source modified* → `publish` activates a new revision (or `unpublish` first for planned downtime) → delete the source and `refresh` to drop a withdrawn entry. Every mutating command holds the instance's exclusive lock only for its own duration, so publication and withdrawal work while the read-only MCP service (`serve`, below) is running.
 
 #### Publication state, snapshots and recovery boundaries
 
@@ -122,6 +123,24 @@ Typical workflow: copy a package into `skills/` → `validate` → `refresh` (ca
 - Acquisition waits a bounded time (`limits.lock_wait_seconds`, default 10 s; readers `limits.read_wait_seconds`, default 5 s) and then fails with an actionable error — a conflicting operation is never silently skipped. Conflicting mutations are therefore serialized or rejected, never interleaved.
 - The kernel releases the lock when the holder exits, crashes or is killed, so there is no stale-lock state, no expiry and no recovery command. **Never delete the lock file** (a new file would be a different inode and would not coordinate with current holders); it is safe to leave in place forever.
 - Verified behaviour: contention, release on exit/kill, shared readers, retirement after readers and per-instance isolation pass with real processes on local ext4 and on the PRACE NFS-backed home filesystem (see `testing/skills02/evidence/`). The mechanism is cooperative between HAAI processes on hosts that share the bundle through one filesystem; it is not a security sandbox and no claim is made for filesystems that do not support `flock` consistently across hosts.
+
+### Remote MCP service (SKILLS-03)
+
+`haai-skills serve` exposes one library's published skills to agent clients over MCP Streamable HTTP (SKILLS-DESIGN.md §8):
+
+```bash
+implementation/.venv/bin/haai-skills serve --bundle /path/to/my-cluster-skills
+implementation/.venv/bin/haai-skills serve --bundle /path/to/my-cluster-skills --port 8012   # per-invocation override
+implementation/.venv/bin/haai-skills status --bundle /path/to/my-cluster-skills             # bounded service observation
+```
+
+- **Tool contract:** exactly four read-only tools — `list_skills()`, `search_skills(query)`, `get_skill(name, expected_revision=None)` and `get_skill_file(name, path, expected_revision=None)` — returning concise published metadata, bounded keyword matches with scores, the active snapshot's `SKILL.md` and one permitted supporting text file, each with its publication revision. Input schemas are strict (extra arguments are rejected); results are bounded (`limits.max_search_results`, `limits.max_file_bytes`, `limits.max_query_chars`) and errors are sanitized. There are no administrative, write or execution tools; returning a script's source never executes it.
+- **Retrieval policy:** only the active snapshot recorded in the registry is served (never the editable source, staging areas or unrelated revisions); paths must be package-relative text files — absolute paths, `..`, hidden entries, the `tests/` directory, symlinks, binary types and oversized files are refused. A stale `expected_revision` is rejected instead of mixing revisions.
+- **Lifecycle:** foreground process, stop with Ctrl-C or SIGTERM (exit 0). The service holds no lock for its lifetime: each call reads one coherent observation under the shared lock, so `publish`/`unpublish`/`refresh` run while it serves and the next call observes the change without a restart. Startup fails closed when the registry is unreadable.
+- **Configuration:** `server.host` (default `127.0.0.1`), `server.port` (default `8011`), `server.endpoint` (default `/mcp`) in the bundle's `config.yaml`; a non-loopback bind prints an explicit warning (no authentication in the PoC — expose it only on an approved, restricted network path such as SSH forwarding).
+- **Status observation:** `status` performs a bounded MCP initialization and tool discovery against the configured loopback endpoint and reports only what it verified (`live … verified responder … four read-only tools`, `not reachable`, or `another responder … not verified`); non-loopback binds are not probed.
+- **Instances:** one bundle and one `serve` process per library (distinct ports); the same unchanged code serves independent registries, catalogues, locks and content. Client registration and the discovery → activation → file-access workflow: [testing/skills03/README.md](../testing/skills03/README.md).
+
 
 
 ### Knowledge bundles (RAG-DESIGN.md §4, §9.1)

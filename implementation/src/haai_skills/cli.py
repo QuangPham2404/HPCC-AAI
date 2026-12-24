@@ -4,7 +4,9 @@ Commands (SKILLS-DESIGN.md §7.1): ``validate`` runs deterministic checks on
 one or all editable packages; ``refresh`` reconciles the registry and the
 catalogue with the filesystem; ``publish`` validates, stages and activates
 one skill's snapshot; ``unpublish`` withdraws one skill; ``status`` reports
-library health, publication state and integrity read-only. Administrators
+library health, publication state, integrity and a bounded service
+observation read-only; ``serve`` runs the read-only MCP server in the
+foreground (SKILLS-03). Administrators
 add, edit and remove packages directly in the ``skills/`` directory; an
 existing empty directory is a valid library and needs no initialisation
 command. None of the commands executes package content.
@@ -73,6 +75,24 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add_bundle(unpublish_parser, "library bundle directory holding the skill")
     unpublish_parser.add_argument("name", metavar="NAME", help="skill package (directory name) to unpublish")
+
+    serve_parser = subparsers.add_parser(
+        "serve", help="run the read-only MCP server (Streamable HTTP) in the foreground; stop with Ctrl-C"
+    )
+    add_bundle(serve_parser, "library bundle directory to serve")
+    serve_parser.add_argument(
+        "--host",
+        default=None,
+        metavar="HOST",
+        help="override server.host for this invocation (default: the bundle's configured host, loopback if unset)",
+    )
+    serve_parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        metavar="PORT",
+        help="override server.port for this invocation (default: the bundle's configured port, 8011 if unset)",
+    )
 
     status_parser = subparsers.add_parser(
         "status", help="report library health, publication state and integrity (read-only)"
@@ -264,6 +284,17 @@ def _handle_status(args) -> int:
     return 0 if report.integrity_ok else 1
 
 
+def _handle_serve(args) -> int:
+    from .serve import serve
+
+    try:
+        serve(args.bundle, host=args.host, port=args.port)
+    except KeyboardInterrupt:
+        pass
+    print("service stopped; no lock, registry or snapshot was modified by the service", flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
@@ -278,6 +309,8 @@ def main(argv: list[str] | None = None) -> int:
             return _handle_unpublish(args)
         if args.command == "status":
             return _handle_status(args)
+        if args.command == "serve":
+            return _handle_serve(args)
     except InvalidRequestError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
