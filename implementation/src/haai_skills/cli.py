@@ -12,8 +12,8 @@ existing empty directory is a valid library and needs no initialisation
 command. None of the commands executes package content.
 
 Exit codes: 0 success; 1 operational failure (invalid packages, failed or
-conflicting maintenance, integrity failures); 2 invalid configuration, usage
-or input errors.
+conflicting maintenance, integrity failures, filesystem errors); 2 invalid
+configuration, usage or input errors.
 """
 
 from __future__ import annotations
@@ -319,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     except HaaiSkillsError as exc:
         print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"error: filesystem operation failed: {exc}", file=sys.stderr)
         return 1
     return 2
 

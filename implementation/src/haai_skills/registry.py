@@ -189,6 +189,7 @@ def atomic_write_bytes(path: str | Path, data: bytes) -> None:
     Readers observe either the complete old or the complete new file."""
 
     path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp-{secrets.token_hex(8)}")
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)

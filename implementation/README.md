@@ -43,6 +43,7 @@ bash testing/rag06/run_tests.sh      # RAG-06 dashboard suite + RAG-05..02 regre
 bash testing/skills01/run_tests.sh   # SKILLS-01 suite (core/validation/CLI) + smoke/dependency check
 bash testing/skills02/run_tests.sh   # SKILLS-02 suite (registry, catalogue, publication, coordination) + SKILLS-01 regression
 bash testing/skills03/run_tests.sh   # SKILLS-03 suite (search, MCP service, live maintenance) + SKILLS-02/01 regressions
+bash testing/skills04/run_tests.sh   # SKILLS-04 suite (independence, reproducibility, portability) + complete Skills chain + smoke
 ```
 
 `testing/rag01/smoke-job.sh` runs the smoke check as a bounded Slurm job (2 CPUs, 4 GiB, 10 min; submit from the repository root with `sbatch -A <project> testing/rag01/smoke-job.sh`).
@@ -88,7 +89,7 @@ my-cluster-skills/
   CATALOG.md        # generated admin catalogue (never edit, never commit)
 ```
 
-`haai-skills validate --bundle /path/to/my-cluster-skills [name]` runs deterministic structural, syntactical, referential and safety checks on all or one package and exits 0 (valid) or 1 (invalid); `--json` prints the structured report. Validation never executes package scripts.
+`haai-skills validate --bundle /path/to/my-cluster-skills [name]` runs deterministic structural, syntactical, referential and safety checks on all or one package and exits 0 (valid) or 1 (invalid); `--json` prints the structured report. Validation never executes package scripts. The administrator and researcher handbook — configuration, maintenance, recovery boundaries, serving, client registration and troubleshooting — is [docs/SKILLS-USAGE-GUIDE.md](../docs/SKILLS-USAGE-GUIDE.md).
 
 ### Administrator CLI (SKILLS-02)
 
@@ -140,6 +141,28 @@ implementation/.venv/bin/haai-skills status --bundle /path/to/my-cluster-skills 
 - **Configuration:** `server.host` (default `127.0.0.1`), `server.port` (default `8011`), `server.endpoint` (default `/mcp`) in the bundle's `config.yaml`; a non-loopback bind prints an explicit warning (no authentication in the PoC — expose it only on an approved, restricted network path such as SSH forwarding).
 - **Status observation:** `status` performs a bounded MCP initialization and tool discovery against the configured loopback endpoint and reports only what it verified (`live … verified responder … four read-only tools`, `not reachable`, or `another responder … not verified`); non-loopback binds are not probed.
 - **Instances:** one bundle and one `serve` process per library (distinct ports); the same unchanged code serves independent registries, catalogues, locks and content. Client registration and the discovery → activation → file-access workflow: [testing/skills03/README.md](../testing/skills03/README.md).
+
+### Skills package layout
+
+```text
+implementation/src/haai_skills/
+  config.py       # unified per-instance configuration, defaults and bundle-confined path validation
+  frontmatter.py  # safe SKILL.md frontmatter parsing and field validation (Agent Skills format + optional category/scope)
+  validation.py   # package discovery/validation (structure, syntax, references, safety) and SHA-256 content checksums
+  registry.py     # generated publication registry: load/validate and atomic same-filesystem replacement
+  catalogue.py    # generated CATALOG.md (observation model + Markdown rendering)
+  maintenance.py  # observation, refresh, publish, unpublish and status operations
+  locking.py      # per-instance flock coordination (exclusive mutations, shared reads, bounded waits)
+  retrieval.py    # read-only active-snapshot access (listing, SKILL.md, permitted supporting files)
+  search.py       # deterministic bounded keyword search over published metadata
+  service.py      # stateless, sanitized read-only service layer behind the MCP tools
+  serve.py        # read-only MCP server (FastMCP/Streamable HTTP) and the bounded status probe
+  library.py      # library core facade shared by the CLI and the service
+  cli.py          # haai-skills command-line interface
+  errors.py       # typed error hierarchy
+```
+
+Excluded from version control: `.venv/`, caches and every generated bundle artifact (`published/`, `registry.json`, `CATALOG.md`, `.haai-skills.lock`); libraries live outside the source tree.
 
 
 

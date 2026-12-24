@@ -111,6 +111,7 @@ Detailed layouts for `implementation/` and `testing/` are decided at the end of 
 | [README.md](README.md) | Concise repository introduction and product overview. |
 | [RAG Administrator Guide](docs/ADMIN-GUIDE.md) | PoC operational handbook: CLI, setup, maintenance, settings, dashboard and recovery. |
 | [RAG Researcher Guide](docs/RESEARCHER-GUIDE.md) | Connect an agent harness to HAAI, use the knowledge service and troubleshoot common issues. |
+| [Skills Library Usage Guide](docs/SKILLS-USAGE-GUIDE.md) | Set up and maintain a Skills Library bundle, serve it over MCP and consume published skills progressively. |
 | [planning/investigation/](planning/investigation/) | Reference investigation findings (e.g. [AMD-RAG.md](planning/investigation/AMD-RAG.md) — the AMD HPC Assistant RAG knowledge base). |
 
 Future implementation planning should follow the agreed direction in [IDEA.md](IDEA.md) while resolving the open engineering decisions.
