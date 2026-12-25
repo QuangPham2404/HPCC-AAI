@@ -54,7 +54,7 @@ async def start(bundle: str, local: int) -> asyncio.subprocess.Process:
     """Foreground service in one SSH session that also forwards its port. The
     remote side stops it when this session's stdin closes."""
 
-    script = (f"cd {TREE} && implementation/.venv/bin/haai-tools serve --bundle demo/{bundle} & pid=$!; "
+    script = (f"cd {TREE} || exit 9; implementation/.venv/bin/haai-tools serve --bundle demo/{bundle} & pid=$!; "
               f"timeout 150 cat > /dev/null; kill -TERM $pid; wait $pid; echo exit $?")
     process = await asyncio.create_subprocess_exec(
         "ssh", "-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{local}:127.0.0.1:{PORTS[bundle]}", HOST, script,
@@ -103,7 +103,8 @@ async def main() -> None:
             check("a second service is refused", "already executes" in await cli("serve", "demo-a"))
     finally:
         for name, process in services.items():
-            output = (await process.communicate(b""))[0].decode()
+            async with asyncio.timeout(30):
+                output = (await process.communicate(b""))[0].decode()
             check(f"{name} stopped cleanly", output.rstrip().endswith("stopped\nexit 0"))
     status = await cli("status", "demo-a")
     check("status after the stop: " + next(x for x in status.splitlines() if "service  " in x).strip(), "stopped" in status)
