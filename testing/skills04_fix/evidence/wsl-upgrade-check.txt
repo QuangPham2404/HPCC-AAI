@@ -1,0 +1,20 @@
+# Upgrade check: bundle written by reviewed commit 5697872, then used by the patched implementation
+old package loaded from archive: True
+published audit-skill at revision 41c0aa946bad06c756053579020f52a857417af642658cab7ad8e1c80b187ec7
+  modified  : audit-skill (published; source changed since publication)
+old view:
+  registry: Draft description B. Use when drafting.
+  listed  : Draft description B. Use when drafting. 41c0aa946bad
+patched view, before any maintenance:
+  registry: Draft description B. Use when drafting.
+  listed  : Approved description A. Use when auditing. 41c0aa946bad
+  integrity   : 0 missing active snapshots, 0 corrupt active snapshots, 0 unsafe published entries, 0 orphaned staging directories, 0 orphaned snapshots, 0 unexpected published entries
+  result      : ok
+  modified  : audit-skill (published; source changed since publication)
+patched view after refresh:
+  registry: Approved description A. Use when auditing.
+  listed  : Approved description A. Use when auditing. 41c0aa946bad
+published audit-skill at revision 110cd7172e4708081581227eb120a66895bd0bf05e8499b122a231094f3f5148
+patched view after republish:
+  registry: Draft description B. Use when drafting.
+  listed  : Draft description B. Use when drafting. 110cd7172e47
