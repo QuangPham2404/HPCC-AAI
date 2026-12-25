@@ -39,7 +39,7 @@ from .config import Config
 from .coordination import Admission, admit, reconcile, service_guard
 from .errors import HaaiToolsError, LockError, StateError, ToolError, UnavailableError
 from .manifest import BASH, PYTHON, ToolDefinition, package_name
-from .process import MARKER, remove_scratch, scratch_dir, start_time, stop_processes, tool_processes
+from .process import MARKER, remove_scratch, start_time, stop_processes, tool_processes
 from .registry import PUBLISHED, ToolState
 from .schema import argument_problem, json_problem
 from .snapshot import inspect_snapshot, snapshot_path
@@ -303,7 +303,7 @@ class Executor:
         execution_id = admission.execution.id
         timeout = min(definition.timeout_seconds or config.default_timeout_seconds, config.max_timeout_seconds)
         command = self._command(definition, admission.revision, call.package)
-        scratch = scratch_dir(execution_id)
+        scratch = Path(admission.execution.scratch)
         scratch.mkdir(mode=0o700)
         deadline = asyncio.get_running_loop().time() + timeout
         try:
@@ -419,7 +419,7 @@ class Executor:
                 return False
             if call.session is not None and await self._thread(tool_processes, execution_id, call.session):
                 return False
-            await self._thread(remove_scratch, execution_id)
+            await self._thread(remove_scratch, call.admission.execution.scratch)
             try:
                 await self._thread(call.admission.release)
             except (HaaiToolsError, OSError):

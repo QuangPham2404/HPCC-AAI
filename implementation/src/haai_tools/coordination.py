@@ -47,7 +47,8 @@ from .config import Config
 from .errors import LockError, StateError, UnavailableError
 from .files import atomic_write
 from .process import (
-    HostIdentity, current_host, is_alive, remove_scratch, signal_processes, start_time, tool_processes,
+    HostIdentity, current_host, is_alive, is_scratch, new_scratch, remove_scratch, signal_processes, start_time,
+    tool_processes,
 )
 from .registry import PUBLISHED, WITHDRAWING, load_json_state, read_registry, require_safe
 
@@ -181,6 +182,7 @@ class Execution:
     host: HostIdentity
     owner: tuple[int, int]
     expires_at: float  # CLOCK_BOOTTIME of the owner's host
+    scratch: str
     process: tuple[int, int] | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -191,6 +193,7 @@ class Execution:
             "host": self.host.to_dict(),
             "owner": list(self.owner),
             "expires_at": self.expires_at,
+            "scratch": self.scratch,
             "process": list(self.process) if self.process else None,
         }
 
@@ -205,6 +208,8 @@ class Execution:
         texts = [data["id"], data["tool"], data["revision"], *data["host"].values()]
         if not all(isinstance(item, str) for item in texts) or not _ID.fullmatch(data["id"]):
             raise ValueError("invalid field")
+        if not is_scratch(data["scratch"], data["id"]):
+            raise ValueError("invalid scratch location")
         process = data["process"]
         return cls(
             id=data["id"],
@@ -213,6 +218,7 @@ class Execution:
             host=HostIdentity(**data["host"]),
             owner=identity(data["owner"]),
             expires_at=float(data["expires_at"]),
+            scratch=data["scratch"],
             process=None if process is None else identity(process),
         )
 
@@ -289,11 +295,11 @@ def reconcile(config: Config, tool: str | None = None) -> list[tuple[Execution, 
     for record, state in states:
         if state == ORPHANED and record.expired:
             signal_processes(record.id, record.process)
-    idle = {record.id for record, state in states if state == IDLE}
+    idle = {record.id: record for record, state in states if state == IDLE}
     if idle:
-        _discard(config, idle)
-        for item in idle:
-            remove_scratch(item)
+        _discard(config, set(idle))
+        for record in idle.values():
+            remove_scratch(record.scratch)
     return [(record, state) for record, state in states if state != IDLE]
 
 
@@ -370,13 +376,15 @@ def admit(config: Config, tool: str) -> Admission:
             raise UnavailableError("too many unfinished executions are recorded")
         now = time.clock_gettime(time.CLOCK_BOOTTIME)
         owner = os.getpid()
+        execution_id = secrets.token_hex(16)
         record = Execution(
-            id=secrets.token_hex(16),
+            id=execution_id,
             tool=tool,
             revision=str(entry.revision),
             host=current_host(),
             owner=(owner, start_time(owner) or 0),
             expires_at=now + config.max_timeout_seconds + config.cleanup_grace_seconds + _EXPIRY_ALLOWANCE_SECONDS,
+            scratch=new_scratch(execution_id),
         )
         executions[record.id] = record
         _write_executions(config, executions)

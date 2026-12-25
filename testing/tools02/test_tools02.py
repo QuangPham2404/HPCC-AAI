@@ -609,6 +609,20 @@ class AdmissionTests(Base):
                 self.assertTrue(self.snapshot().exists())
                 self.assertFalse(self.library.status().healthy)
 
+    def test_forged_scratch_location_is_never_deleted(self):
+        admission = admit(self.library.config, NAME)
+        victim = self.tmp / "victim"
+        victim.mkdir()
+        path = self.bundle / ".haai-tools/executions.json"
+        original = path.read_text()
+        data = json.loads(original)
+        data["executions"][0].update(owner=[2**22 + 1, 1], scratch=str(victim))
+        path.write_text(json.dumps(data))
+        self.assertRaises(StateError, self.library.unpublish, NAME)
+        self.assertTrue(victim.exists())
+        path.write_text(original)
+        admission.release()
+
     def test_lock_waits_are_bounded(self):
         library = self.quick()
         with state_lock(self.library.config):

@@ -17,7 +17,6 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass
 from functools import lru_cache
-from pathlib import Path
 
 MARKER = "HAAI_TOOLS_EXECUTION"
 
@@ -140,11 +139,17 @@ def stop_processes(execution_id: str, session: tuple[int, int] | None, grace: fl
     return False
 
 
-def scratch_dir(execution_id: str) -> Path:
-    """Private working directory of one execution on its own host."""
+def new_scratch(execution_id: str) -> str:
+    """Path of the private working directory of one execution, on its host."""
 
-    return Path(tempfile.gettempdir()) / f"haai-tools-{execution_id}"
+    return os.path.join(tempfile.gettempdir(), f"haai-tools-{execution_id}")
 
 
-def remove_scratch(execution_id: str) -> None:
-    shutil.rmtree(scratch_dir(execution_id), ignore_errors=True)
+def is_scratch(path: object, execution_id: str) -> bool:
+    """Whether a recorded path may be deleted as scratch of this execution."""
+
+    return isinstance(path, str) and os.path.isabs(path) and os.path.basename(path) == f"haai-tools-{execution_id}"
+
+
+def remove_scratch(path: str) -> None:
+    shutil.rmtree(path, ignore_errors=True)  # refuses a symlink

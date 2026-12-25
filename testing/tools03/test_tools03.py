@@ -488,6 +488,9 @@ class CrashTests(Base):
         pid = self.started()
         self.addCleanup(lambda: os.kill(pid, signal.SIGKILL) if alive(pid) else None)
         self.assertTrue(alive(pid), "the tool must survive its executor for this test")
+        self.leftover = Path(next(iter(read_executions(self.library.config).values())).scratch)
+        self.assertTrue(self.leftover.is_dir())
+        self.assertNotEqual(self.leftover.parent, self.scratch, "the crashed service used another TMPDIR")
         return pid
 
     async def test_surviving_tool_keeps_its_snapshot(self):
@@ -503,7 +506,8 @@ class CrashTests(Base):
         self.assertEqual((await executor.call("calculate_sum", {"a": 1, "b": 2})).value, {"sum": 3})
         self.release()  # the orphan ends by itself
         self.assertTrue((await asyncio.to_thread(self.library.unpublish, "hold")).changed)
-        self.assertEqual(read_executions(self.library.config), {})
+        self.assertClean()
+        self.assertFalse(self.leftover.exists())
 
     async def test_restarted_service_reopens_after_proven_idle(self):
         pid = await self.crash()
@@ -513,6 +517,7 @@ class CrashTests(Base):
         await until(lambda: not alive(pid))
         self.release()
         self.assertEqual((await executor.call("hold", {"path": self.flag})).value, {"done": True})
+        self.assertFalse(self.leftover.exists())
 
     async def test_confirmation_is_refused_while_the_service_runs(self):
         await self.executor()
