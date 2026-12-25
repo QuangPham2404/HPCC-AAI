@@ -15,7 +15,7 @@ FAILURES=0
 check() { if [ "$2" -eq 0 ]; then echo "PASS  $1"; else echo "FAIL  $1"; FAILURES=$((FAILURES + 1)); fi; }
 state() { "$PY" -c "import json;print(json.load(open('$B/registry.json'))['tools']['$1']['state'])"; }
 wait_for() { for _ in $(seq 1 300); do grep -q "$2" "$1" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
-remote() { srun -A "$ACCOUNT" -p debug -c 1 -t 3 --mem=1G "$@"; }
+remote() { srun -A "$ACCOUNT" -p debug -n 1 -c 1 -t 3 --mem=1G "$@"; }
 
 rm -rf "$B" crosshost-*.out
 (cd testing && "$PY" -c "
