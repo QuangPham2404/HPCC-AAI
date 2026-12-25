@@ -46,12 +46,39 @@
 
 ## 2. Progress Report
 
-- **Status:** Not started.
-- **Last updated:** 25 December 2026 (task prepared; not assigned).
-- **Implementation summary / files:** Pending.
-- **Verification and evidence:** Pending; include exact commands, counts, tested SHA, PRACE stamp/job IDs, failures/retests and cleanup.
-- **Remaining limitations / blockers:** Pending.
-- **Handover:** Pending.
-- **Project-lead acceptance:** Pending.
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 25 December 2026.
+- **Implementation summary:** `registry.py`, `snapshot.py`, `coordination.py`, `process.py`, `observation.py`, `catalogue.py`, `maintenance.py` in `implementation/src/haai_tools/`; CLI commands `refresh`, `publish`, `unpublish`, `status`. Lifecycle, recovery and coordination rules: [implementation/README.md](../implementation/README.md#publication-withdrawal-and-recovery).
+- **Coordination design:**
+  - Admission records the call in `.haai-tools/executions.json` under a short exclusive `flock`; withdrawal closes the tool under the same lock. That lock is the linearization point. Nothing is locked while a call runs or drains; administrator mutations use a separate lock, also released during a drain.
+  - A record ends only by its owner's release, or when the owner is provably dead and no process of that execution exists (session and marker variable, two `/proc` scans). The proof is valid only on the owner's host, boot and PID namespace; elsewhere the record is `unknown` and the tool stays closed. An orphan is stopped only after its recorded deadline.
+  - State is one file opened by name, not one file per execution, because NFS directory listings and negative lookups can be stale on another host.
+- **Decisions to review:**
+  - `unpublish` has a recovery option `--assume-idle HOST` for executions of a host that no longer exists (a recreated login pod could otherwise block a tool forever). It never affects executions verifiable from the current host. No new command was added.
+  - A corrupt or missing snapshot must be withdrawn before republishing (Skills allows direct republishing), because a call may still be using it.
+- **Files:** the modules above, `errors.py`, `files.py`, `library.py`, `cli.py`, `implementation/README.md`, `testing/tools_common/` (`holder.py`, `run_suites.sh`), `testing/tools02/`. No packaging, RAG or Skills change, so those chains were not rerun at this gate.
+- **Verification:** tested commit `ae62789d2d9c51e37b8fd6998ed25da860a09fda` (pushed, GitHub SHA verified, stamp identical, manifest OK before and after).
 
-<!-- Agent: update this section, not Section 1, and PROGRESS.md after starting and at handover. -->
+| Check | Result |
+| --- | --- |
+| Local, isolated environment: `testing/tools02/run_tests.sh` | Tools-02 35/35, Tools-01 42/42, smoke and dependency check passed |
+| PRACE CPU job 3430 (`COMPLETED 0:0`), bundles on the NFSv4 home | Tools-02 35/35, Tools-01 42/42, smoke and dependency check passed |
+| `testing/tools02/prace-crosshost.sh`, login pod ↔ compute node | All checks passed: gate, drain and retirement in both directions; crashed owner; race with 400 remote attempts (350 admitted, 50 refused, 0 lost snapshots) over 8 withdraw/publish cycles |
+
+  Evidence: [testing/tools02/evidence/](../testing/tools02/evidence/).
+- **Failures and retests:**
+  - Two defects found by the new tests and fixed: an unchanged `publish` did not notice a symlinked coordination file; `refresh` left an empty tool directory after removing a leftover.
+  - Test corrections: comparison state and one expected error type.
+  - The first PRACE run (`ff9320c`, job 3420) also passed, but its cross-host script started two remote tasks instead of one (`srun` without `-n 1`). Corrected and everything rerun; the table shows the rerun.
+
+| Criterion | Status | Evidence (classes in `test_tools02.py`) |
+| --- | --- | --- |
+| T02-1 | PASS | `CatalogueTests`, `LifecycleTests` |
+| T02-2 | PASS | `LifecycleTests`, `IntegrityTests`, `FailureInjectionTests` |
+| T02-3 | PASS | `AdmissionTests` (real separate processes), cross-host transcript |
+| T02-4 | PASS | `CliTests`, `test_custom_layout_and_independent_bundles`, table above |
+
+- **Remaining limitations / blockers:** none blocking. Holders simulate calls; real child processes and cleanup are TOOLS-03. Coordination is cooperative. A process that leaves its session *and* clears its environment cannot be found.
+- **Cleanup:** task-owned PRACE tree and jobs removed.
+- **Handover:** TOOLS-03 may start.
+- **Project-lead acceptance:** Pending.

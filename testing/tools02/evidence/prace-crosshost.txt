@@ -1,0 +1,32 @@
+Submitted batch job 3430
+=== cross-host admission/withdrawal 2026-12-25T09:18:36Z — login pod <login-pod>, nfs4 — stamp ae62789d2d9c51e37b8fd6998ed25da860a09fda ===
+PASS  two tools published on the login pod
+--- 1. call held on the compute node, withdrawal on the login pod ---
+PASS  admitted: ADMITTED on <compute-node>
+      login pod sees: unknown on <compute-node>
+PASS  gate closed, withdrawal waits for the remote call
+PASS  new call refused on the login pod
+PASS  new call refused on the compute node
+PASS  other tool available on the compute node
+PASS  snapshot intact until the remote call finished
+PASS  withdrawal completed after the release: withdrew calculate-sum (source kept)
+PASS  snapshot retired
+--- 2. call held on the login pod, withdrawal on the compute node ---
+PASS  republished
+PASS  admitted on the login pod
+PASS  gate closed by the compute node, withdrawal waits
+PASS  new call refused on the login pod
+PASS  snapshot kept while the call is held
+PASS  snapshot intact until release
+PASS  remote withdrawal completed
+--- 3. crashed owner on the compute node: unknown here, provable there ---
+PASS  crashed owner is proven idle on its own node
+PASS  the same execution is unknown on the login pod
+PASS  withdrawal stays closed and keeps the snapshot
+PASS  the same command on the owner's node completes it
+--- 4. race: calls on the compute node, 8 withdraw/publish cycles on the login pod ---
+      CHURN admitted=350 refused=50 damaged=0; 8 cycles
+PASS  no admitted call ever lost its snapshot
+PASS  final status healthy
+=== result: 0 failure(s) ===
+manifest OK after testing

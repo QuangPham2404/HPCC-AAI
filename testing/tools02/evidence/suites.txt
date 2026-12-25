@@ -1,0 +1,25 @@
+# TOOLS-02 accumulated suites — commit ae62789d2d9c51e37b8fd6998ed25da860a09fda
+# PRACE CPU job 3430 (COMPLETED 0:0, 00:39), bundles on the NFSv4 home
+=== task 0 on <compute-node> — stamp ae62789d2d9c51e37b8fd6998ed25da860a09fda ===
+<nfs-server>:/home nfs4 209612800 3147776 206465024   2% /home
+=== tools02 suite ===
+Ran 35 tests in 31.282s
+OK
+=== tools01 suite ===
+Ran 42 tests in 12.584s
+OK
+=== environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 0 exit status: 0 ===
+
+# Local (WSL), isolated environment
+=== tools02 suite ===
+Ran 35 tests in 13.764s
+OK
+=== tools01 suite ===
+Ran 42 tests in 4.294s
+OK
+=== environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
