@@ -23,9 +23,10 @@ from typing import Any
 
 from .config import Config
 from .errors import InvalidRequestError, RetrievalError, StateError
-from .frontmatter import SKILL_FILENAME, parse_skill_markdown, validate_metadata
+from .frontmatter import SKILL_FILENAME, SkillMetadata, parse_skill_markdown, validate_metadata
 from .locking import read_lock
 from .registry import Registry, SkillState, load_registry
+from .snapshot import snapshot_metadata
 
 MAX_PATH_CHARS = 1024
 MAINTAINER_TESTS_DIR = "tests"
@@ -188,16 +189,13 @@ def _decode(data: bytes, rel: str) -> str:
         raise RetrievalError(f"file {rel} is not UTF-8 text; only text resources are served") from None
 
 
-def _published_skill_from_entry(entry: SkillState) -> PublishedSkill:
-    meta = entry.metadata or {}
+def _published_skill(entry: SkillState, metadata: SkillMetadata) -> PublishedSkill:
     return PublishedSkill(
         name=entry.name,
-        description=str(meta.get("description") or ""),
+        description=metadata.description,
         revision=str(entry.revision),
-        category=meta.get("category"),
-        scope=meta.get("scope"),
-        version=meta.get("version"),
-        compatibility=meta.get("compatibility"),
+        category=metadata.category,
+        scope=metadata.scope,
     )
 
 
@@ -209,9 +207,9 @@ def list_published(config: Config) -> list[PublishedSkill]:
     with read_lock(config):
         registry = _load_checked_registry(config)
         skills = [
-            _published_skill_from_entry(entry)
+            _published_skill(entry, metadata)
             for entry in registry.published
-            if entry.snapshot and _snapshot_intact(config, entry)
+            if _snapshot_intact(config, entry) and (metadata := snapshot_metadata(config, entry)) is not None
         ]
     return sorted(skills, key=lambda skill: skill.name)
 

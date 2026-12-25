@@ -39,7 +39,7 @@ from typing import Any
 from .catalogue import Observation, render_catalogue
 from .config import Config
 from .errors import PublicationError, StateError
-from .frontmatter import SKILL_FILENAME
+from .frontmatter import SKILL_FILENAME, SkillMetadata
 from .locking import lock_is_free, maintenance_lock, read_lock
 from .registry import (
     PUBLISHED,
@@ -50,6 +50,7 @@ from .registry import (
     utc_now,
     write_registry,
 )
+from .snapshot import snapshot_metadata
 from .validation import LibraryReport, PackageReport, validate_library, validate_package
 
 STAGING_PREFIX = ".staging-"
@@ -212,10 +213,10 @@ def _validation_record(package: PackageReport) -> dict[str, Any]:
     }
 
 
-def _metadata_record(package: PackageReport) -> dict[str, Any] | None:
-    if package.metadata is None:
+def _metadata_record(metadata: SkillMetadata | None) -> dict[str, Any] | None:
+    if metadata is None:
         return None
-    data = package.metadata.to_dict()
+    data = metadata.to_dict()
     return {key: data[key] for key in ("name", "description", "category", "scope") if key in data}
 
 
@@ -266,9 +267,8 @@ def refresh(config: Config) -> RefreshReport:
             else:
                 report.updated.append(package.name)
             entry.validation = _validation_record(package)
-            metadata = _metadata_record(package)
-            if metadata is not None:
-                entry.metadata = metadata
+            if not entry.is_published and package.metadata is not None:
+                entry.metadata = _metadata_record(package.metadata)
             if not package.exists:
                 continue
             if not package.valid:
@@ -277,6 +277,13 @@ def refresh(config: Config) -> RefreshReport:
                 report.dirty.append(package.name)
         for name in sorted(registry.skills):
             entry = registry.skills[name]
+            if entry.is_published:
+                # Metadata of a published skill describes its approved
+                # snapshot, never the editable source; this also reconciles
+                # registries that recorded draft metadata.
+                metadata = snapshot_metadata(config, entry)
+                if metadata is not None:
+                    entry.metadata = _metadata_record(metadata)
             if name in seen:
                 continue
             if entry.is_published:
@@ -372,7 +379,7 @@ def publish(config: Config, name: str) -> PublishReport:
                 snapshot=Path(os.path.relpath(final, config.bundle_dir)).as_posix(),
                 published_at=utc_now(),
                 validation=_validation_record(source_report),
-                metadata=_metadata_record(staged_report),
+                metadata=_metadata_record(staged_report.metadata),
             )
             registry.upsert(entry)
             write_registry(registry, config.registry_path)
@@ -381,7 +388,7 @@ def publish(config: Config, name: str) -> PublishReport:
             report.snapshot = entry.snapshot
         if report.already_current:
             entry.validation = _validation_record(source_report)
-            metadata = _metadata_record(source_report)
+            metadata = _metadata_record(source_report.metadata)
             if metadata is not None:
                 entry.metadata = metadata
             registry.upsert(entry)

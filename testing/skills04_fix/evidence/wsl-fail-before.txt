@@ -1,0 +1,98 @@
+# FAIL-BEFORE: unpatched haai_skills (identical to reviewed commit 5697872: git diff 5697872 -- implementation is empty: yes)
+$ python testing/skills04_fix/reproduce.py
+F1  publish A, edit source to B, refresh
+    list: 'Draft description B for the audit skill. Use when drafting.'
+    get : 'Approved description A for the audit skill. Use when auditing.'
+F2a registry snapshot forged to skills/audit-skill, unpublish
+    get_skill: refused (RetrievalError)
+    unpublish: accepted
+    editable source survives: False
+F2b published/audit-skill is a symlink to a sibling outside the bundle, publish
+    publish: accepted
+    entries written outside the bundle: 1
+F3  edit the active published SKILL.md in place
+    get_skill with the original expected_revision: accepted
+    status integrity_ok: True; listed: 1
+REPRODUCED  F1 draft metadata in discovery
+REPRODUCED  F2a unpublish deletes the source
+REPRODUCED  F2b publish writes outside the bundle
+REPRODUCED  F3 modified content served under the approved revision
+exit 1
+
+$ python -m unittest discover -v   (testing/skills04_fix against the unpatched implementation; condensed, one line per result)
+FAIL   test_lifecycle_and_refusal
+FAIL   test_symlinked_state_ancestor_is_refused
+FAIL   test_live_corruption_is_refused_and_recovery_needs_no_restart
+FAIL   test_live_discovery_stays_on_the_published_revision
+FAIL   test_live_forged_pointer_is_refused
+ok     test_catalogue_shows_current_source_and_dirty_publication
+FAIL   test_contaminated_poc_registry_is_never_trusted_and_is_reconciled
+FAIL   test_invalid_and_missing_source_keep_the_published_view
+FAIL   test_refresh_and_status_never_leak_draft_metadata
+ok     test_republish_and_unpublish_change_the_view_coherently
+FAIL   test_change_between_verification_and_read_is_not_served
+FAIL   test_every_content_change_is_detected_and_republish_recovers [main instructions]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [metadata]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [supporting file]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [same size and mtime]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [added file]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [added hidden file]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [added empty directory]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [deleted file]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [deleted main file]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [symlink]
+ERROR  test_every_content_change_is_detected_and_republish_recovers [file replaced by symlink]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [special file]
+FAIL   test_every_content_change_is_detected_and_republish_recovers [entry type]
+ERROR  test_every_content_change_is_detected_and_republish_recovers
+FAIL   test_failed_recovery_activates_nothing_and_keeps_the_registry
+ok     test_lowered_file_limit_does_not_invalidate_an_approved_snapshot
+FAIL   test_manual_restoration_of_the_exact_content_is_accepted
+ok     test_missing_corrupt_and_withdrawn_are_distinguished
+ok     test_new_revision_replaces_a_corrupt_one
+FAIL   test_oversized_tampered_snapshot_is_refused_without_hashing_it
+FAIL   test_registry_identity_cannot_adopt_modified_content
+FAIL   test_startup_and_cli_report_corruption
+ok     test_unpublish_then_publish_recovers
+FAIL   test_coherent_pointer_to_an_absent_revision_never_retires_the_real_snapshot
+ERROR  test_forged_pointers_are_refused_everywhere [absolute]
+ERROR  test_forged_pointers_are_refused_everywhere [traversal]
+FAIL   test_forged_pointers_are_refused_everywhere [disguised traversal]
+ERROR  test_forged_pointers_are_refused_everywhere [bundle root]
+ERROR  test_forged_pointers_are_refused_everywhere [config]
+ERROR  test_forged_pointers_are_refused_everywhere [registry]
+FAIL   test_forged_pointers_are_refused_everywhere [skill directory]
+FAIL   test_forged_pointers_are_refused_everywhere [published root]
+FAIL   test_forged_pointers_are_refused_everywhere [other skill]
+FAIL   test_forged_pointers_are_refused_everywhere [other revision]
+FAIL   test_forged_pointers_are_refused_everywhere [other bundle]
+FAIL   test_forged_pointers_are_refused_everywhere [short revision]
+FAIL   test_forged_pointers_are_refused_everywhere [uppercase]
+FAIL   test_forged_pointers_are_refused_everywhere [newline]
+ERROR  test_forged_pointers_are_refused_everywhere [dotdot revision]
+FAIL   test_forged_pointers_are_refused_everywhere [checksum mismatch]
+FAIL   test_invalid_names_are_refused_before_any_write (name='../../elsewhere/skills/audit-skill', operation='unpublish')
+FAIL   test_invalid_names_are_refused_before_any_write (name='<tmp>/elsewhere/skills/audit-skill', operation='unpublish')
+FAIL   test_invalid_names_are_refused_before_any_write (name='..', operation='unpublish')
+FAIL   test_invalid_names_are_refused_before_any_write (name='.', operation='unpublish')
+FAIL   test_invalid_names_are_refused_before_any_write (name='', operation='unpublish')
+FAIL   test_invalid_names_are_refused_before_any_write (name='audit-skill/', operation='unpublish')
+FAIL   test_invalid_names_are_refused_before_any_write (name='audit-skill\n', operation='unpublish')
+FAIL   test_invalid_names_are_refused_before_any_write (name='Bad_Name', operation='unpublish')
+FAIL   test_lost_registry_never_retires_approved_snapshots
+FAIL   test_publish_refuses_an_occupied_unowned_final_path
+FAIL   test_removed_skill_leaves_a_clean_library
+FAIL   test_reproduced_publish_never_writes_through_a_symlink
+FAIL   test_reproduced_unpublish_never_deletes_the_source
+FAIL   test_snapshot_replaced_by_a_file_is_refused
+FAIL   test_symlinked_locations_are_refused [published root] (where='outside')
+FAIL   test_symlinked_locations_are_refused [published root] (where='library')
+FAIL   test_symlinked_locations_are_refused [skill directory] (where='outside')
+FAIL   test_symlinked_locations_are_refused [skill directory] (where='library')
+ERROR  test_symlinked_locations_are_refused [final path] (where='outside')
+ERROR  test_symlinked_locations_are_refused [final path] (where='library')
+FAIL   test_symlinked_lock_file_is_refused
+FAIL   test_unexpected_entries_are_reported_and_never_removed
+ok     test_verified_leftovers_are_retired_and_reusable
+Ran 34 tests in 14.017s
+FAILED (failures=57, errors=10)
