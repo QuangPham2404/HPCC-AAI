@@ -116,3 +116,34 @@ Mark Complete (agent-verified) only if all criteria pass. Do not mark the Skills
 - **Remaining work and limitations:** no blockers. Coordination is cooperative: checks detect uncoordinated edits, but are not a sandbox against another process changing files at the same moment. Lowering the package limits below the size of a published snapshot makes it unverifiable, so it is reported as corrupt.
 - **Handover:** ready for project-lead review and hands-on acceptance (usage guide §6). No Software Tools or deployment work was started.
 - **Project-lead acceptance:** Pending.
+
+### Follow-up: symlinked generated state (second project-lead review)
+
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 25 December 2026.
+- **Root cause:** the F2 policy checked paths that had already been resolved. `load_config` called `resolve()` on every configured location, so a link inside the bundle was replaced by its target before any check saw it, and only targets outside the bundle were refused. At runtime the policy covered the published directory and the parent directories used by mutations, but not the registry and catalogue files themselves, and no registry read used it.
+- **Changes:**
+  - `config.py`: the published directory, registry and catalogue are resolved component by component; a symlink inside the bundle is a configuration error (exit 2) naming the link. The existing component check moved here (`state_path_problem`), now also covers the bundle root and requires a regular file for the registry and catalogue.
+  - `snapshot.py`: `read_registry` is the only registry read path of the library (retrieval, `status`, maintenance, service start); `require_safe_layout` includes both files. `status` of an already configured library reports a redirected registry or catalogue as an integrity failure.
+  - `locking.py`: the lock file is not opened through a bundle root replaced by a symlink.
+  - `catalogue.py`, `cli.py`: "unexpected entries" wording only. No change to CLI commands, exit-code meanings, MCP tools, registry format, RAG, `pyproject.toml` or `uv.lock`.
+- **Behaviour to know:** with a redirected location, a fresh `status` stops with exit 2 and the link's name instead of a full report. In a running service a redirected registry makes all four tools return an error, a redirected `published/` hides the skills, and a redirected catalogue affects maintenance only. Moving the real file or directory back restores service without a restart.
+- **Still accepted:** nested, absolute and `..` spellings; a symlink to the bundle or above it; a symlinked `config.yaml`; an editable source directory linking to another directory inside the bundle (HAAI only reads it, and overlap with generated state is still refused on the resolved path).
+- **Tests:** new `test_symlinked_state.py` (15 tests: every location and ancestor, targets inside and outside the bundle, before loading and after, real CLI, real MCP service, non-regular files, custom layouts, sentinels compared by complete tree state) and `reproduce_followup.py`. One existing test changed: `test_symlinked_state_ancestor_is_refused` expected an empty list although the registry was itself behind the link; it now expects the refusal.
+- **Fail-before / pass-after:** `reproduce_followup.py` 3/3 cases reproduced on `e9e2263`, 0/3 after. Suite on the unpatched code: 57 failures and 7 errors including subtests; 15/15 after. The three legitimate-layout tests pass on both.
+- **Verification:** tested commit `c712362a9af2c9c0fd07bd7054f594ffa40d4565` (pushed, GitHub SHA verified, `git archive` sync, manifest OK, stamp identical).
+
+| Check | Result |
+| --- | --- |
+| Local, isolated clone with its own locked environment | Skills 50 + 7 + 19 + 47 + 59 = 182/182; RAG 111 + 91 + 21 + 37 + 38 = 298/298; smoke and `uv pip check` passed |
+| PRACE job array 3351 (CPU, 6 tasks, all `COMPLETED 0:0`; Skills bundles on the NFSv4 home) | Skills 182/182; RAG 298/298; smoke and dependency check passed |
+| PRACE admin scenario (two bundles, two services) | 43/43 |
+| PRACE cross-host: login pod publishes, compute node reads | 400 reads over 16/16 revisions; 0 mixed, 0 refused |
+| Running service on PRACE, workstation SDK client through SSH forwarding | Registry, `published/` and catalogue each redirected and restored: behaviour as above, 12/12 CLI commands refused, every file unchanged |
+| RAG source and `uv.lock` | Identical to the accepted baseline `cf315b9` |
+
+  Evidence: `followup-*` files in [testing/skills04_fix/evidence/](../testing/skills04_fix/evidence/). The suites ran as independent parallel tasks (`prace-suites.sh`) instead of one sequential chain; coverage is the same.
+- **After the tested commit:** documentation, evidence and `remote_view.py` only. That demonstration client crashed on a refused `list_skills`, so the live check was run again with the corrected client; the committed transcript is the second run.
+- **Remaining limitations:** checks and use are separate steps and coordination is cooperative, so this is not a sandbox against a process swapping paths at the same moment. Hard links and bind mounts are not detected (writes replace the file and never modify a hard-linked target). Agent-harness/LLM demonstration and GPU were not run (not required).
+- **Cleanup:** task-owned services, tunnel, jobs and `~/haai-skills-test` removed.
+- **Handover:** ready for project-lead review; no Software Tools or deployment work was started. **Project-lead acceptance:** Pending.

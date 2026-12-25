@@ -1,0 +1,120 @@
+# PRACE job array 3351, commit c712362a9af2c9c0fd07bd7054f594ffa40d4565 (condensed from the verified full logs)
+       JobID  Partition      State ExitCode    Elapsed 
+------------ ---------- ---------- -------- ---------- 
+      3351_0        cpu  COMPLETED      0:0   00:02:10 
+      3351_1        cpu  COMPLETED      0:0   00:05:26 
+      3351_2        cpu  COMPLETED      0:0   00:07:24 
+      3351_3        cpu  COMPLETED      0:0   00:01:56 
+      3351_4        cpu  COMPLETED      0:0   00:05:59 
+      3351_5        cpu  COMPLETED      0:0   00:02:23 
+=== task 0 on hpc-lab-lenovo — stamp c712362a9af2c9c0fd07bd7054f594ffa40d4565 ===
+<nfs-server>:/home nfs4 209612800 2893824 206718976   2% /home
+=== reproduction scripts (F1–F3, follow-up G1–G3) ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+not reproduced  G1 publication writes into an unrelated directory
+not reproduced  G2 publication overwrites an unrelated file
+not reproduced  G3 redirected registry is followed or reported healthy
+=== SKILLS-04-FIX regression suite ===
+Ran 50 tests in 57.165s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 20.437s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 18.149s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 21.099s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 2.404s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 0 exit status: 0 ===
+=== task 1 on hpc-lab-lenovo — stamp c712362a9af2c9c0fd07bd7054f594ffa40d4565 ===
+=== rag06 suite ===
+Ran 111 tests in 317.921s
+OK
+=== task 1 exit status: 0 ===
+=== task 2 on hpc-lab-lenovo — stamp c712362a9af2c9c0fd07bd7054f594ffa40d4565 ===
+=== rag05 suite ===
+Ran 91 tests in 435.850s
+OK
+=== task 2 exit status: 0 ===
+=== task 3 on hpc-lab-lenovo — stamp c712362a9af2c9c0fd07bd7054f594ffa40d4565 ===
+=== rag04 suite ===
+Ran 21 tests in 107.667s
+OK
+=== task 3 exit status: 0 ===
+=== task 4 on hpc-lab-lenovo — stamp c712362a9af2c9c0fd07bd7054f594ffa40d4565 ===
+=== rag03 suite ===
+Ran 37 tests in 351.209s
+OK
+=== task 4 exit status: 0 ===
+=== task 5 on hpc-lab-lenovo — stamp c712362a9af2c9c0fd07bd7054f594ffa40d4565 ===
+=== rag02 suite ===
+Ran 38 tests in 132.898s
+OK
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 5 exit status: 0 ===
+
+# per-test results of the Skills SKILLS-04-FIX suite
+ok     test_lifecycle_and_refusal
+ok     test_symlinked_state_ancestor_is_refused
+ok     test_live_corruption_is_refused_and_recovery_needs_no_restart
+ok     test_live_discovery_stays_on_the_published_revision
+ok     test_live_forged_pointer_is_refused
+ok     test_catalogue_shows_current_source_and_dirty_publication
+ok     test_contaminated_poc_registry_is_never_trusted_and_is_reconciled
+ok     test_invalid_and_missing_source_keep_the_published_view
+ok     test_refresh_and_status_never_leak_draft_metadata
+ok     test_republish_and_unpublish_change_the_view_coherently
+ok     test_another_skills_package_is_refused_even_with_a_matching_checksum
+ok     test_change_between_verification_and_read_is_not_served
+ok     test_every_content_change_is_detected_and_republish_recovers
+ok     test_failed_recovery_activates_nothing_and_keeps_the_registry
+ok     test_lowered_file_limit_does_not_invalidate_an_approved_snapshot
+ok     test_manual_restoration_of_the_exact_content_is_accepted
+ok     test_missing_corrupt_and_withdrawn_are_distinguished
+ok     test_new_revision_replaces_a_corrupt_one
+ok     test_oversized_tampered_snapshot_is_refused_without_hashing_it
+ok     test_registry_identity_cannot_adopt_modified_content
+ok     test_startup_and_cli_report_corruption
+ok     test_unpublish_then_publish_recovers
+ok     test_coherent_pointer_to_an_absent_revision_never_retires_the_real_snapshot
+ok     test_forged_pointers_are_refused_everywhere
+ok     test_invalid_names_are_refused_before_any_write
+ok     test_lost_registry_never_retires_approved_snapshots
+ok     test_publish_refuses_an_occupied_unowned_final_path
+ok     test_removed_skill_leaves_a_clean_library
+ok     test_reproduced_publish_never_writes_through_a_symlink
+ok     test_reproduced_unpublish_never_deletes_the_source
+ok     test_snapshot_replaced_by_a_file_is_refused
+ok     test_symlinked_locations_are_refused
+ok     test_symlinked_lock_file_is_refused
+ok     test_unexpected_entries_are_reported_and_never_removed
+ok     test_verified_leftovers_are_retired_and_reusable
+ok     test_mutations_are_refused_and_status_reports
+ok     test_non_regular_state_files_are_refused
+ok     test_reads_are_refused_when_served_state_is_redirected
+ok     test_redirected_bundle_root_is_refused
+ok     test_dangling_and_looping_links_are_refused
+ok     test_every_cli_command_refuses_and_changes_nothing
+ok     test_every_redirected_location_is_refused_at_load
+ok     test_reproduced_catalogue_symlink
+ok     test_reproduced_published_directory_symlink
+ok     test_reproduced_registry_symlink_at_runtime
+ok     test_custom_spellings_and_bundle_aliases
+ok     test_source_directory_may_be_a_link_inside_the_bundle
+ok     test_source_link_cannot_hide_an_overlap
+ok     test_live_published_redirect_is_refused_and_catalogue_is_irrelevant
+ok     test_live_registry_redirect_is_refused_and_recovers
+Ran 50 tests in 57.165s

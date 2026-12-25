@@ -1,0 +1,83 @@
+# Unpatched code (e9e2263): reproduction script, then the follow-up suite (failures include subtests)
+G1  published/ -> unrelated/ inside the bundle before the CLI starts, publish
+    publish exit 0: published audit-skill at revision 0052dfae2e4244381e00a6e0473f10c10baebac1390a46d025d510c76b4c5ede
+    unrelated/ now holds: ['audit-skill', 'notes.txt']
+G2  CATALOG.md -> NOTES.md inside the bundle before the CLI starts, publish
+    publish exit 0: published audit-skill at revision 0052dfae2e4244381e00a6e0473f10c10baebac1390a46d025d510c76b4c5ede
+    NOTES.md now starts with: '# Skills Library catalogue — g2'
+G3  registry.json replaced by a symlink while the library is in use
+    get_skill served: True; status integrity_ok: True
+REPRODUCED  G1 publication writes into an unrelated directory
+REPRODUCED  G2 publication overwrites an unrelated file
+REPRODUCED  G3 redirected registry is followed or reported healthy
+
+FAIL   test_mutations_are_refused_and_status_reports [registry] (target='unrelated')
+FAIL   test_mutations_are_refused_and_status_reports [registry] (target='outside')
+FAIL   test_mutations_are_refused_and_status_reports [catalogue] (target='unrelated')
+FAIL   test_mutations_are_refused_and_status_reports [catalogue] (target='outside')
+FAIL   test_mutations_are_refused_and_status_reports [registry parent] (target='unrelated')
+FAIL   test_mutations_are_refused_and_status_reports [registry parent] (target='outside')
+FAIL   test_mutations_are_refused_and_status_reports [catalogue parent] (target='unrelated')
+FAIL   test_mutations_are_refused_and_status_reports [catalogue parent] (target='outside')
+FAIL   test_mutations_are_refused_and_status_reports
+FAIL   test_non_regular_state_files_are_refused [registry.json] (kind='directory')
+ERROR  test_non_regular_state_files_are_refused [registry.json] (kind='fifo')
+FAIL   test_non_regular_state_files_are_refused [CATALOG.md] (kind='directory')
+ERROR  test_non_regular_state_files_are_refused [CATALOG.md] (kind='fifo')
+FAIL   test_reads_are_refused_when_served_state_is_redirected [registry] (target='unrelated')
+FAIL   test_reads_are_refused_when_served_state_is_redirected [registry] (target='outside')
+FAIL   test_reads_are_refused_when_served_state_is_redirected [registry parent] (target='unrelated')
+FAIL   test_reads_are_refused_when_served_state_is_redirected [registry parent] (target='outside')
+FAIL   test_reads_are_refused_when_served_state_is_redirected [common ancestor] (target='unrelated')
+FAIL   test_reads_are_refused_when_served_state_is_redirected [common ancestor] (target='outside')
+FAIL   test_redirected_bundle_root_is_refused
+FAIL   test_dangling_and_looping_links_are_refused [absent.json]
+ERROR  test_dangling_and_looping_links_are_refused [registry.json]
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='registry.json', command='status')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='registry.json', command='refresh')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='registry.json', command='publish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='registry.json', command='unpublish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='registry.json', command='validate')
+ERROR  test_every_cli_command_refuses_and_changes_nothing (link='registry.json', command='serve')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='CATALOG.md', command='status')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='CATALOG.md', command='refresh')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='CATALOG.md', command='publish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='CATALOG.md', command='unpublish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='CATALOG.md', command='validate')
+ERROR  test_every_cli_command_refuses_and_changes_nothing (link='CATALOG.md', command='serve')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='active', command='status')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='active', command='refresh')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='active', command='publish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='active', command='unpublish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='active', command='validate')
+ERROR  test_every_cli_command_refuses_and_changes_nothing (link='active', command='serve')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='state', command='status')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='state', command='refresh')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='state', command='publish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='state', command='unpublish')
+FAIL   test_every_cli_command_refuses_and_changes_nothing (link='state', command='validate')
+ERROR  test_every_cli_command_refuses_and_changes_nothing (link='state', command='serve')
+FAIL   test_every_redirected_location_is_refused_at_load [registry] (target='unrelated')
+FAIL   test_every_redirected_location_is_refused_at_load [registry] (target='outside')
+FAIL   test_every_redirected_location_is_refused_at_load [catalogue] (target='unrelated')
+FAIL   test_every_redirected_location_is_refused_at_load [catalogue] (target='outside')
+FAIL   test_every_redirected_location_is_refused_at_load [published] (target='unrelated')
+FAIL   test_every_redirected_location_is_refused_at_load [published] (target='outside')
+FAIL   test_every_redirected_location_is_refused_at_load [registry parent] (target='unrelated')
+FAIL   test_every_redirected_location_is_refused_at_load [registry parent] (target='outside')
+FAIL   test_every_redirected_location_is_refused_at_load [catalogue parent] (target='unrelated')
+FAIL   test_every_redirected_location_is_refused_at_load [catalogue parent] (target='outside')
+FAIL   test_every_redirected_location_is_refused_at_load [published parent] (target='unrelated')
+FAIL   test_every_redirected_location_is_refused_at_load [published parent] (target='outside')
+FAIL   test_every_redirected_location_is_refused_at_load [common ancestor] (target='unrelated')
+FAIL   test_every_redirected_location_is_refused_at_load [common ancestor] (target='outside')
+FAIL   test_reproduced_catalogue_symlink
+FAIL   test_reproduced_published_directory_symlink
+FAIL   test_reproduced_registry_symlink_at_runtime
+ok     test_custom_spellings_and_bundle_aliases
+ok     test_source_directory_may_be_a_link_inside_the_bundle
+ok     test_source_link_cannot_hide_an_overlap
+ok     test_live_published_redirect_is_refused_and_catalogue_is_irrelevant
+FAIL   test_live_registry_redirect_is_refused_and_recovers
+Ran 15 tests in 95.968s
+FAILED (failures=57, errors=7)

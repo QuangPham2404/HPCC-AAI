@@ -1,0 +1,53 @@
+# WSL, isolated clone of c712362a9af2c9c0fd07bd7054f594ffa40d4565 with its own locked environment; suites run concurrently
+== rag02
+Ran 38 tests in 104.473s
+OK
+exit 0
+== rag03
+Ran 37 tests in 125.591s
+OK
+exit 0
+== rag04
+Ran 21 tests in 43.335s
+OK
+exit 0
+== rag05
+Ran 91 tests in 182.367s
+OK
+exit 0
+== rag06
+Ran 111 tests in 127.143s
+OK
+exit 0
+== skills
+=== reproduction scripts (F1–F3, follow-up G1–G3) ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+not reproduced  G1 publication writes into an unrelated directory
+not reproduced  G2 publication overwrites an unrelated file
+not reproduced  G3 redirected registry is followed or reported healthy
+=== SKILLS-04-FIX regression suite ===
+Ran 50 tests in 59.305s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 12.265s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 18.610s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 23.677s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 2.274s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+== smoke
+ALL CHECKS PASSED
+All installed packages are compatible

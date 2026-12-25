@@ -1,0 +1,85 @@
+== baseline
+  list   : audit-skill @ 7e4568408207 — Audit alpha records. Use when a user asks about alpha.
+  search : 'alpha' -> ['audit-skill']
+  get_skill: revision 7e4568408207, last line 'Read [the checklist](references/checklist.md).'
+  get_skill_file: revision 7e4568408207, last line 'approved checklist'
+== registry.json replaced by a symlink into unrelated/ (service keeps running)
+  CLI status
+error: library.registry: <tree>/live-bundle/registry.json is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI refresh
+error: library.registry: <tree>/live-bundle/registry.json is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI publish
+error: library.registry: <tree>/live-bundle/registry.json is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI unpublish
+error: library.registry: <tree>/live-bundle/registry.json is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  every file unchanged
+  list   : REFUSED — Error executing tool list_skills: unsafe library state: registry.json is a symlink; nothing was changed there — inspect it manually
+  search : REFUSED — Error executing tool search_skills: unsafe library state: registry.json is a symlink; nothing was changed there — inspect it manually
+  get_skill: REFUSED — Error executing tool get_skill: unsafe library state: registry.json is a symlink; nothing was changed there — inspect it manually
+  get_skill_file: REFUSED — Error executing tool get_skill_file: unsafe library state: registry.json is a symlink; nothing was changed there — inspect it manually
+== registry.json moved back
+  packages    : 1 found, 1 valid, 0 invalid; 1 published, 0 unpublished
+  result      : ok
+   exit 0
+  list   : audit-skill @ 7e4568408207 — Audit alpha records. Use when a user asks about alpha.
+  search : 'alpha' -> ['audit-skill']
+  get_skill: revision 7e4568408207, last line 'Read [the checklist](references/checklist.md).'
+  get_skill_file: revision 7e4568408207, last line 'approved checklist'
+== published replaced by a symlink into unrelated/ (service keeps running)
+  CLI status
+error: library.published: <tree>/live-bundle/published is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI refresh
+error: library.published: <tree>/live-bundle/published is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI publish
+error: library.published: <tree>/live-bundle/published is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI unpublish
+error: library.published: <tree>/live-bundle/published is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  every file unchanged
+  list   : (nothing published)
+  search : 'alpha' -> []
+  get_skill: REFUSED — Error executing tool get_skill: the active snapshot of 'audit-skill' is not a valid published location (published is a symlink); run 'haai-skills status'
+  get_skill_file: REFUSED — Error executing tool get_skill_file: the active snapshot of 'audit-skill' is not a valid published location (published is a symlink); run 'haai-skills status'
+== published moved back
+  packages    : 1 found, 1 valid, 0 invalid; 1 published, 0 unpublished
+  result      : ok
+   exit 0
+  list   : audit-skill @ 7e4568408207 — Audit alpha records. Use when a user asks about alpha.
+  search : 'alpha' -> ['audit-skill']
+  get_skill: revision 7e4568408207, last line 'Read [the checklist](references/checklist.md).'
+  get_skill_file: revision 7e4568408207, last line 'approved checklist'
+== CATALOG.md replaced by a symlink into unrelated/ (service keeps running)
+  CLI status
+error: library.catalogue: <tree>/live-bundle/CATALOG.md is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI refresh
+error: library.catalogue: <tree>/live-bundle/CATALOG.md is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI publish
+error: library.catalogue: <tree>/live-bundle/CATALOG.md is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  CLI unpublish
+error: library.catalogue: <tree>/live-bundle/CATALOG.md is a symlink to <tree>/live-bundle/unrelated/moved; generated state must be reached without symlinks. Nothing was changed — inspect the link, then remove it or configure the real location
+   exit 2
+  every file unchanged
+  list   : audit-skill @ 7e4568408207 — Audit alpha records. Use when a user asks about alpha.
+  search : 'alpha' -> ['audit-skill']
+  get_skill: revision 7e4568408207, last line 'Read [the checklist](references/checklist.md).'
+  get_skill_file: revision 7e4568408207, last line 'approved checklist'
+== CATALOG.md moved back
+  packages    : 1 found, 1 valid, 0 invalid; 1 published, 0 unpublished
+  result      : ok
+   exit 0
+  list   : audit-skill @ 7e4568408207 — Audit alpha records. Use when a user asks about alpha.
+  search : 'alpha' -> ['audit-skill']
+  get_skill: revision 7e4568408207, last line 'Read [the checklist](references/checklist.md).'
+  get_skill_file: revision 7e4568408207, last line 'approved checklist'
+service stopped; no lock, registry or snapshot was modified by the service
+sentinel.txt
