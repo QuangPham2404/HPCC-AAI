@@ -41,3 +41,13 @@ class DrainError(PublicationError):
 
 class UnavailableError(HaaiToolsError):
     """The requested tool is unknown, withdrawn or not safely executable."""
+
+
+class ToolError(HaaiToolsError):
+    """One call was refused or failed. ``code`` is stable; the message and the
+    optional details are bounded and safe to return to a remote caller."""
+
+    def __init__(self, code: str, message: str, **details: object) -> None:
+        super().__init__(message)
+        self.code = code
+        self.details = details

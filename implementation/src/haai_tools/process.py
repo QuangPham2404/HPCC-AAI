@@ -10,10 +10,14 @@ clears its environment escapes this; reviewed tools must not do that.
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import socket
+import tempfile
+import time
 from dataclasses import asdict, dataclass
 from functools import lru_cache
+from pathlib import Path
 
 MARKER = "HAAI_TOOLS_EXECUTION"
 
@@ -81,7 +85,8 @@ def _belongs(pid: int, marker: bytes, session: int | None) -> bool:
 
 def tool_processes(execution_id: str, session: tuple[int, int] | None = None) -> list[int]:
     """Live processes of one execution. ``session`` is the (pid, start time)
-    of the direct child; it is ignored once its PID was reused."""
+    of the direct child, 0 if it exited before that was known; it is ignored
+    once its PID was reused."""
 
     leader = None
     if session is not None:
@@ -116,3 +121,30 @@ def signal_processes(execution_id: str, session: tuple[int, int] | None, signum:
         finally:
             os.close(handle)
     return count
+
+
+def stop_processes(execution_id: str, session: tuple[int, int] | None, grace: float, *, ask_first: bool) -> bool:
+    """End every process of one execution: SIGTERM first if ``ask_first``,
+    then SIGKILL, each with a bounded wait. True when none is left."""
+
+    for signum in (signal.SIGTERM, signal.SIGKILL) if ask_first else (signal.SIGKILL,):
+        deadline = time.monotonic() + grace
+        while True:
+            if not tool_processes(execution_id, session):
+                return True
+            if time.monotonic() >= deadline:
+                break
+            # Repeated, because a process may fork while it is being signalled.
+            signal_processes(execution_id, session, signum)
+            time.sleep(0.02)
+    return False
+
+
+def scratch_dir(execution_id: str) -> Path:
+    """Private working directory of one execution on its own host."""
+
+    return Path(tempfile.gettempdir()) / f"haai-tools-{execution_id}"
+
+
+def remove_scratch(execution_id: str) -> None:
+    shutil.rmtree(scratch_dir(execution_id), ignore_errors=True)

@@ -7,6 +7,8 @@ Files in the instance's ``.haai-tools/`` directory:
   for one read or one small write, never while a tool runs or drains.
 - ``maintenance.lock`` — serializes administrator mutations. Released while a
   withdrawal waits, so other tools can still be maintained.
+- ``service.lock`` — held by the one process that may execute this bundle's
+  tools, so its limits cannot be multiplied. Its text only describes the holder.
 - ``executions.json`` — the executions admitted right now. Records exist only
   between admission and verified completion; there is no call history.
 
@@ -44,10 +46,12 @@ from typing import Any, Iterator
 from .config import Config
 from .errors import LockError, StateError, UnavailableError
 from .files import atomic_write
-from .process import HostIdentity, current_host, is_alive, signal_processes, start_time, tool_processes
+from .process import (
+    HostIdentity, current_host, is_alive, remove_scratch, signal_processes, start_time, tool_processes,
+)
 from .registry import PUBLISHED, WITHDRAWING, load_json_state, read_registry, require_safe
 
-COORDINATION_FILES = ("state.lock", "maintenance.lock", "executions.json")
+COORDINATION_FILES = ("state.lock", "maintenance.lock", "service.lock", "executions.json")
 _POLL_SECONDS = 0.05
 _MAX_STATE_BYTES = 1024 * 1024
 _MAX_EXECUTIONS = 256
@@ -110,6 +114,61 @@ def observation_lock(config: Config) -> Iterator[None]:
             yield
     else:
         yield
+
+
+@contextmanager
+def service_guard(config: Config, details: dict[str, Any]) -> Iterator[None]:
+    """Hold the bundle's exclusive right to execute tools."""
+
+    fd = _lock_file(config, "service.lock")
+    try:
+        # A concurrent status probe holds the lock for an instant.
+        for attempt in range(20):
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(_POLL_SECONDS)
+        else:
+            holder = service_holder(config) or {}
+            raise LockError(
+                f"another service already executes the tools of this library "
+                f"(host {holder.get('hostname', 'unknown')}, PID {holder.get('pid', 'unknown')}); stop it first"
+            )
+        text = json.dumps({"hostname": current_host().hostname, "pid": os.getpid(), **details}).encode()
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, text, 0)
+        try:
+            yield
+        finally:
+            os.ftruncate(fd, 0)
+    finally:
+        os.close(fd)
+
+
+def service_holder(config: Config) -> dict[str, Any] | None:
+    """Description of the process that holds the service lock right now, from
+    any host; None when nobody does."""
+
+    path = config.coordination_dir / "service.lock"
+    require_safe(config, path, file=True)
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return None
+        except BlockingIOError:
+            pass
+        try:
+            data = json.loads(os.pread(fd, 4096, 0))
+        except ValueError:
+            data = None
+        return data if isinstance(data, dict) else {}
+    finally:
+        os.close(fd)
 
 
 @dataclass(frozen=True)
@@ -233,14 +292,20 @@ def reconcile(config: Config, tool: str | None = None) -> list[tuple[Execution, 
     idle = {record.id for record, state in states if state == IDLE}
     if idle:
         _discard(config, idle)
+        for item in idle:
+            remove_scratch(item)
     return [(record, state) for record, state in states if state != IDLE]
 
 
 def assume_idle(config: Config, tool: str, hostname: str) -> int:
     """Drop the records of ``tool`` owned by ``hostname`` that cannot be
     verified from here, on the administrator's explicit word that nothing of
-    them runs any more. Records verifiable here are never affected."""
+    them runs any more. Records verifiable here are never affected, and a
+    service that still holds its lock contradicts the administrator."""
 
+    holder = service_holder(config)
+    if holder is not None and holder.get("hostname") == hostname:
+        raise StateError(f"the service of this library is still running on {hostname!r}; nothing was dropped")
     with state_lock(config, shared=True):
         records = read_executions(config, create=True).values()
     ids = {

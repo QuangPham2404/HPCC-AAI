@@ -493,6 +493,41 @@ timeout_seconds: 5           # optional; at most execution.max_timeout_seconds
 
 Locks are released by the kernel with their holder: never delete `.haai-tools/`. Coordination is cooperative between HAAI processes and is not a sandbox against other processes changing files at the same moment.
 
+### Execution and governance
+
+`execution.py` provides `Executor`, the asynchronous core used by the MCP service. There is deliberately no command that runs a tool.
+
+```python
+async with Executor(load_config(bundle)) as executor:
+    result = await executor.call("calculate_sum", {"a": 2, "b": 3})  # ToolResult(tool, revision, value)
+```
+
+**Protocol of a tool process**
+
+- The arguments arrive as one JSON object on stdin, which is then closed. The tool prints exactly one JSON value on stdout and exits 0. Diagnostics go to stderr.
+- Python tools run with the HAAI interpreter (`-B -E -s`), Bash tools with `/usr/bin/bash` or `/bin/bash` without startup files, native tools directly. There is no shell interpolation and no installation of dependencies.
+- The working directory, `HOME` and `TMPDIR` are a private per-call directory that is deleted afterwards. The environment contains only `PATH`, `LANG`, those two, `HAAI_TOOLS_EXECUTION` and the variables named in `execution.pass_environment`. Support files are found relative to the entrypoint, not the working directory.
+- A tool may start helper processes but may not leave any behind: they are ended when the tool exits.
+
+**Limits** (`execution:` in `config.yaml`; defaults in the configuration table above). Timeouts per tool are capped at `max_timeout_seconds`. The output limit covers stdout and stderr together and is enforced while reading. Calls above the concurrency or rate limit are refused at once, not queued. Only one process may execute the tools of a bundle (`service.lock`), so limits cannot be multiplied. These are not CPU or memory quotas and not a sandbox.
+
+**Error codes** (`ToolError.code`)
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_input` | Arguments violate the schema or a size/depth limit; nothing was started |
+| `unavailable` | Unknown, unpublished or withdrawing tool, or an earlier execution is not verifiably finished |
+| `busy`, `rate_limited`, `shutting_down` | Refused; retry later |
+| `integrity` | The snapshot or library state failed verification |
+| `launch_failed`, `dependency_missing` | The runtime, architecture, program or module is not available on the service host |
+| `tool_failed` | Nonzero exit status or signal; `details.diagnostic` has the last stderr line without absolute paths |
+| `invalid_output`, `output_limit` | No, several, malformed or too large results |
+| `timeout`, `cancelled` | The tool was stopped |
+| `cleanup_failed` | Processes are not verifiably gone; the tool stays closed |
+| `internal` | Host I/O failure |
+
+**Cleanup.** At timeout, cancellation or shutdown, all processes of the call get SIGTERM, then SIGKILL after `cleanup_grace_seconds`. Processes are found through their session and the marker variable. A call is finished only when none exists and its output pipes are closed. Otherwise its slot, record and snapshot stay reserved, and the next use of the tool checks again. After a service crash, surviving processes keep the tool closed until they end, or until `refresh`, `unpublish` or a call finds their deadline expired and stops them. A process that leaves its session, clears its environment *and* closes its pipes cannot be detected; reviewed tools must not do that.
+
 ### Tests
 
-`bash testing/tools02/run_tests.sh` runs the accumulated Tools suites concurrently, then the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks; `testing/tools02/prace-crosshost.sh` checks coordination between two hosts on NFS.
+`bash testing/tools03/run_tests.sh` runs the accumulated Tools suites concurrently, then the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks; `testing/tools02/prace-crosshost.sh` checks coordination between two hosts on NFS.
