@@ -1,0 +1,7 @@
+=== cross-host publication — writer slurm-login-nscc-79c467c7bc-8r5nq, nfs4 — stamp c2dc4b7723d1b16affc85727020d27d546d1283b ===
+reader host: hpc-lab-lenovo; exit status 0
+400 reads over 16 of 16 revisions, 0 mixed/unknown, 0 refused, 0 busy
+
+PASS
+  result      : ok
+exit 0

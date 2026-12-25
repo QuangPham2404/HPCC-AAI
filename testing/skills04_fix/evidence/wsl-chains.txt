@@ -1,0 +1,49 @@
+# Local WSL, isolated clone of 01fe3b8d1d86de225d1c256ebc45c6a54ea07318 with its own locked environment (following commit c2dc4b7 adds one evidence file only)
+== Skills chain
+=== F1–F3 reproduction script ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+=== SKILLS-04-FIX regression suite ===
+Ran 35 tests in 24.726s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 6.423s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 8.901s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 15.226s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 1.093s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+exit 0
+== RAG chain
+=== RAG-06 dashboard suite ===
+Ran 111 tests in 99.606s
+OK
+=== RAG-05 + RAG-04 + RAG-03 + RAG-02 regression suites ===
+=== RAG-05 suite (incl. live MCP server/client protocol tests) ===
+Ran 91 tests in 130.569s
+OK
+=== RAG-04 regression suite ===
+Ran 21 tests in 24.130s
+OK
+=== RAG-03 regression suite ===
+Ran 37 tests in 78.571s
+OK
+=== RAG-02 regression suite ===
+Ran 38 tests in 52.895s
+OK
+=== RAG-01 environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
+exit 0

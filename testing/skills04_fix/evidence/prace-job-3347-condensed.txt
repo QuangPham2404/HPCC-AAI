@@ -1,0 +1,55 @@
+# First run of the same commit (job 3347): condensed output only; its raw logs were lost with the test tree
+3347          COMPLETED      0:0   00:21:49  hpc-lab-lenovo 
+3347.batch    COMPLETED      0:0   00:21:49  hpc-lab-lenovo 
+3347.extern   COMPLETED      0:0   00:21:49  hpc-lab-lenovo 
+=== state stamp ===
+=== host: hpc-lab-lenovo ===
+Filesystem       Type    1K-blocks    Used Available Use% Mounted on
+<nfs-server>:/home nfs4    209612800 2892800 206720000   2% /home
+=== environment ===
+=== Skills chain: SKILLS-04-FIX + SKILLS-04 + SKILLS-03 + SKILLS-02 + SKILLS-01 + smoke ===
+=== F1–F3 reproduction script ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+=== SKILLS-04-FIX regression suite ===
+Ran 35 tests in 36.788s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 19.807s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 13.205s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 16.943s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 1.883s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== Skills chain exit status: 0 ===
+=== complete RAG regression chain (RAG-06 → RAG-05 → RAG-04 → RAG-03 → RAG-02 + smoke) ===
+=== RAG-06 dashboard suite ===
+Ran 111 tests in 280.010s
+OK
+=== RAG-05 + RAG-04 + RAG-03 + RAG-02 regression suites ===
+=== RAG-05 suite (incl. live MCP server/client protocol tests) ===
+Ran 91 tests in 393.521s
+OK
+=== RAG-04 regression suite ===
+Ran 21 tests in 95.447s
+OK
+=== RAG-03 regression suite ===
+Ran 37 tests in 321.078s
+OK
+=== RAG-02 regression suite ===
+Ran 38 tests in 105.651s
+OK
+=== RAG-01 environment smoke / dependency consistency ===
+=== RAG chain exit status: 0 ===

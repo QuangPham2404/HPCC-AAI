@@ -75,14 +75,44 @@ Mark Complete (agent-verified) only if all criteria pass. Do not mark the Skills
 
 ## 2. Progress Report
 
-<!-- Agent: replace this comment when work starts; preserve Section 1.
-- Status:
-- Last updated:
-- Findings and root causes:
-- Changes and migration/recovery implications:
-- Fail-before/pass-after evidence per F1–F3:
-- Verification: actual commands, counts, tested commit, remote stamp, job IDs, evidence, environment/dependency checks, regressions, cleanup, failed/not-run checks:
-- Remaining work and blockers:
-- Handover:
-- Project-lead acceptance: Pending.
-Update PROGRESS.md and commit/push. -->
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 25 December 2026.
+- **Findings and root causes** (all reproduced on the unpatched code before any fix):
+  - **F1:** `refresh` overwrote the registry metadata of published entries with source metadata, and list/search read that copy.
+  - **F2:** the registry's `snapshot` string was used as a path without an identity check (`unpublish` deleted whatever it named), and publication/cleanup followed or removed whatever existed under `published/`. Related gaps found and closed: orphan cleanup deleted any directory there, including the approved snapshot when the entry pointed elsewhere or the registry was lost; the lock file could be created through a symlink; a skill name containing a path was not rejected before staging.
+  - **F3:** intact meant "`SKILL.md` exists"; content was never compared with the recorded revision.
+- **Changes:**
+  - New `snapshot.py`: one config-aware policy used by status, discovery, retrieval, startup check and every mutation. It classifies a published entry as ok, missing, corrupt or unsafe (canonical `<published>/<name>/<revision>`, revision = checksum, no symlink component, recomputed package hash, metadata read from the verified snapshot). Bytes served are compared with the verified per-file digest. No cache; hashing is bounded by the package limits (measured on WSL: about 26 ms to list 50 skills, about 62 ms for a 63 MiB package).
+  - `maintenance.py`: preflight checks before any write; deletion only of policy-checked snapshots, strictly named staging directories and unreferenced snapshots whose content matches their name; everything else is reported. Replacing a corrupt snapshot is rolled back on failure. The catalogue is now generated after retirement, so it no longer lists content that is about to be removed.
+  - `retrieval.py`, `catalogue.py`, `cli.py`, `serve.py`, `validation.py`, `locking.py`: use of the policy, corrupt/unsafe reporting, bounded package digest, no-follow lock file. The four MCP tools, CLI commands and exit codes are unchanged; `status --json` gains `corrupt_snapshots` and `unsafe_entries`.
+  - One existing test changed: `test_binary_and_symlink_targets_are_refused` (SKILLS-02) planted files inside a published snapshot and expected per-file handling. It now publishes the binary file properly; both refusals are still asserted.
+- **Migration and recovery:** no registry format change and no migration step. Contaminated metadata is never served and the next `refresh` replaces it from the approved snapshot (checked with a bundle written by the reviewed code). Missing/corrupt snapshot: `publish` or `unpublish` the skill. Unsafe state: all operations on it, and `refresh`, are refused until an administrator inspects it. Procedures: [usage guide §2.5](../docs/SKILLS-USAGE-GUIDE.md).
+- **Fail-before / pass-after:** `testing/skills04_fix/reproduce.py` reproduced 4/4 review cases before and 0/4 after. Regression suite on unpatched code: 57 failures and 10 errors including subtests, over 34 tests; after the patches 35/35 (one test added during F3). Each patch was tested with the SKILLS-02/03 suites before the next. Commits: F1 `5662ea3`, F2 and F3 in the two following `fix(skills)` commits.
+- **Verification:** tested commit `c2dc4b7723d1b16affc85727020d27d546d1283b` (pushed, GitHub SHA verified, `git archive` sync, manifest OK, remote stamp identical). The later handover commit is documentation/evidence only.
+
+| Check | Result |
+| --- | --- |
+| Local, isolated clone with its own locked environment (`01fe3b8`; `c2dc4b7` adds one evidence file only) | Skills 35 + 7 + 19 + 47 + 59 = 167/167; RAG 111 + 91 + 21 + 37 + 38 = 298/298; smoke and `uv pip check` passed |
+| PRACE job 3349 (CPU, `COMPLETED 0:0`, 21:58; Skills bundles on the NFSv4 home) | Skills 167/167; RAG 298/298; smoke and dependency check passed |
+| PRACE login-pod admin scenario (two bundles, two services) | 43/43 |
+| PRACE cross-host: login pod publishes, compute node reads | 400 reads over 16/16 revisions; 0 mixed, 0 refused |
+| Workstation SDK client through SSH forwarding | F1, F2, F3, recovery without restart and withdrawal behave as required |
+| RAG source, `uv.lock`, `pyproject.toml` | Unchanged; RAG source and lockfile identical to the accepted baseline `cf315b9` |
+
+  Evidence: [testing/skills04_fix/evidence/](../testing/skills04_fix/evidence/).
+- **Incident:** job 3347 (first run, same commit) also passed, but a failed log copy was followed by removal of the task-owned test tree, so only condensed output remains. The tree was re-synced and all login-pod checks and the full job were rerun (3349), except the tunnel demonstration, whose transcript had been captured locally. No other data was affected.
+- **Not run:** agent-harness/LLM demonstration (lead acceptance); GPU (not required).
+- **Cleanup:** task-owned services, tunnel, jobs and `~/haai-skills-test` removed. The existing local `.venv` and all RAG bundles/services were not touched.
+
+| Criterion | Status | Evidence (suite classes in `test_skills04_fix.py`) |
+| --- | --- | --- |
+| FIX-1 (AC3/AC4/AC6/AC7) | PASS | `PublishedMetadataTests`, `LiveClientTests`, tunnel client, upgrade check |
+| FIX-2 (AC4/AC5/AC7/AC9) | PASS | `UnsafeStateTests`, `CustomLayoutTests`, `LiveClientTests` |
+| FIX-3 (AC4/AC5/AC6/AC7) | PASS | `SnapshotIntegrityTests`, `LiveClientTests`, tunnel client |
+| FIX-4 (AC5/AC8/AC9) | PASS | Full Skills chain on WSL and PRACE, admin scenario, cross-host check |
+| FIX-5 | PASS | Full RAG chain on WSL and PRACE; empty source/lockfile diff |
+| FIX-6 | PASS | This report, evidence directory, `PROGRESS.md` |
+
+- **Remaining work and limitations:** no blockers. Coordination is cooperative: checks detect uncoordinated edits, but are not a sandbox against another process changing files at the same moment. Lowering the package limits below the size of a published snapshot makes it unverifiable, so it is reported as corrupt.
+- **Handover:** ready for project-lead review and hands-on acceptance (usage guide §6). No Software Tools or deployment work was started.
+- **Project-lead acceptance:** Pending.

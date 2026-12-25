@@ -16,7 +16,7 @@ Implement the independent, reusable, administrator-managed filesystem skills lib
 | [SKILLS-02](../TASK/SKILLS-02.md) | Registry, catalogue, immutable per-skill snapshots, publication lifecycle, safe coordination and five maintenance commands | SKILLS-01 | AC3–AC5, AC8 partial; required actual PRACE filesystem locking/publication checks | Agent-verified |
 | [SKILLS-03](../TASK/SKILLS-03.md) | Published metadata/search, revision-aware targeted retrieval, four MCP tools and foreground serve | SKILLS-02 | AC5–AC8, AC9/AC11 partial; real client and remote smoke | Agent-verified |
 | [SKILLS-04](../TASK/SKILLS-04.md) | Complete infrastructure verification, independent-instance portability, RAG regressions, admin/user docs and acceptance handover | SKILLS-03 | AC1–AC11, final PRACE client demonstration | Agent-verified |
-| [SKILLS-04-FIX](../TASK/SKILLS-04-FIX.md) | Review patches F1–F3; incremental regression and final PRACE verification | SKILLS-04 + lead review | AC3–AC9; preserve RAG | Not started |
+| [SKILLS-04-FIX](../TASK/SKILLS-04-FIX.md) | Review patches F1–F3; incremental regression and final PRACE verification | SKILLS-04 + lead review | AC3–AC9; preserve RAG | Agent-verified |
 
 The project lead may explicitly assign SKILLS-01 → SKILLS-02 → SKILLS-03 → SKILLS-04 as one ordered execution session under AGENTS.md. This plan/task preparation is not an implementation assignment. In a named sequence the agent advances independently only after passing the current task's tests, completing GitHub checkpoints, recording evidence/progress and pushing handover. Lead acceptance is a separate final decision; no interim lead review required for progression when the sequence is authorized.
 

@@ -1,0 +1,67 @@
+=== workstation SDK client -> ssh tunnel -> login-pod service; stamp c2dc4b7723d1b16affc85727020d27d546d1283b ===
+$ [login pod] start
+published audit-skill at revision d940cb354facdbce9ab5564edca3f91a6814cf02d9485fcde46fa792155e4d25
+                             session manager
+                             started
+  list   : audit-skill @ d940cb354fac — Audit alpha records. Use when a user asks about alpha.
+  search : 'alpha' -> ['audit-skill']
+  get_skill: revision d940cb354fac, last line 'Version A'
+  get_skill_file: revision d940cb354fac, last line 'approved checklist'
+--- F1: source edited to B and refreshed; clients must stay on A
+$ [login pod] edit
+  modified  : audit-skill (published; source changed since publication)
+  list   : audit-skill @ d940cb354fac — Audit alpha records. Use when a user asks about alpha.
+  search : 'bravo' -> []
+  get_skill: revision d940cb354fac, last line 'Version A'
+  get_skill_file: revision d940cb354fac, last line 'approved checklist'
+$ [login pod] publish
+published audit-skill at revision 9b0a897cdbd6ddad43b509b3373827d8f4b6a0301d3bd550bca29c4571bb5430
+  list   : audit-skill @ 9b0a897cdbd6 — Investigate bravo outages. Use when a user asks about bravo.
+  search : 'bravo' -> ['audit-skill']
+  get_skill: revision 9b0a897cdbd6, last line 'Version B'
+  get_skill_file: revision 9b0a897cdbd6, last line 'approved checklist'
+--- F3: supporting file of the active snapshot modified
+$ [login pod] tamper
+    corrupt snapshot: audit-skill (the content does not match the approved revision); republish or unpublish it
+  result      : INTEGRITY FAILURE — see above
+status exit 1
+  list   : (nothing published)
+  search : 'bravo' -> []
+  get_skill: REFUSED — Error executing tool get_skill: the active snapshot of 'audit-skill' failed integrity verification (the content does not match the approved revision); run 'haai-skills status'
+  get_skill_file: REFUSED — Error executing tool get_skill_file: the active snapshot of 'audit-skill' failed integrity verification (the content does not match the approved revision); run 'haai-skills status'
+--- recovery by republishing the unchanged source
+$ [login pod] publish
+published audit-skill at revision 9b0a897cdbd6ddad43b509b3373827d8f4b6a0301d3bd550bca29c4571bb5430
+  list   : audit-skill @ 9b0a897cdbd6 — Investigate bravo outages. Use when a user asks about bravo.
+  search : 'bravo' -> ['audit-skill']
+  get_skill: revision 9b0a897cdbd6, last line 'Version B'
+  get_skill_file: revision 9b0a897cdbd6, last line 'approved checklist'
+--- F2: registry pointer forged to the editable source
+$ [login pod] forge
+error: unsafe publication state of 'audit-skill': the recorded snapshot is not the canonical location of this skill and revision; nothing was changed. Inspect the registry and the published directory, or restore the registry from a backup
+unpublish exit 1
+error: unsafe publication state of 'audit-skill': the recorded snapshot is not the canonical location of this skill and revision; nothing was changed. Inspect the registry and the published directory, or restore the registry from a backup
+publish exit 1
+SKILL.md
+references
+  list   : (nothing published)
+  search : 'bravo' -> []
+  get_skill: REFUSED — Error executing tool get_skill: the active snapshot of 'audit-skill' is not a valid published location (the recorded snapshot is not the canonical location of this skill and revision); run 'haai-skills status'
+  get_skill_file: REFUSED — Error executing tool get_skill_file: the active snapshot of 'audit-skill' is not a valid published location (the recorded snapshot is not the canonical location of this skill and revision); run 'haai-skills status'
+$ [login pod] restore
+  result      : ok
+  list   : audit-skill @ 9b0a897cdbd6 — Investigate bravo outages. Use when a user asks about bravo.
+  search : 'bravo' -> ['audit-skill']
+  get_skill: revision 9b0a897cdbd6, last line 'Version B'
+  get_skill_file: revision 9b0a897cdbd6, last line 'approved checklist'
+--- withdrawal
+$ [login pod] unpublish
+unpublished audit-skill; access removed and source retained
+  list   : (nothing published)
+  search : 'bravo' -> []
+  get_skill: REFUSED — Error executing tool get_skill: skill 'audit-skill' is not published
+  get_skill_file: REFUSED — Error executing tool get_skill_file: skill 'audit-skill' is not published
+$ [login pod] stop
+service stopped; no lock, registry or snapshot was modified by the service
+no service process remains
+tunnel stopped
