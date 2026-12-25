@@ -17,8 +17,8 @@ sequence:
    ``published/<name>/<revision>`` (never over an active snapshot in place).
 5. Activate the revision by atomically replacing the registry
    (:func:`haai_skills.registry.write_registry`).
-6. Regenerate the derived catalogue and retire the previous revision when it
-   is no longer referenced.
+6. Retire the previous revision, which is no longer referenced, and then
+   regenerate the derived catalogue from the resulting state.
 
 Failures before activation preserve the previous valid state; failures after
 activation (catalogue generation, retirement) are reported accurately and
@@ -486,10 +486,6 @@ def publish(config: Config, name: str) -> PublishReport:
                 entry.metadata = metadata
             registry.upsert(entry)
             write_registry(registry, config.registry_path)
-        try:
-            write_catalogue(config, observe_unlocked(config))
-        except OSError as exc:
-            report.catalogue_error = str(exc)
         if displaced is not None:
             try:
                 _retire_path(displaced)
@@ -504,8 +500,12 @@ def publish(config: Config, name: str) -> PublishReport:
                     report.retired_previous = True
                 except (OSError, StateError) as exc:
                     report.notes.append(
-                        f"previous revision could not be retired: {exc}; 'haai-skills refresh' retries"
+                        f"previous revision could not be retired: {exc}; run 'haai-skills refresh', then check 'haai-skills status'"
                     )
+        try:
+            write_catalogue(config, observe_unlocked(config))
+        except OSError as exc:
+            report.catalogue_error = str(exc)
         return report
 
 
@@ -533,20 +533,20 @@ def unpublish(config: Config, name: str) -> UnpublishReport:
         write_registry(registry, config.registry_path)
         report.changed = True
         try:
-            write_catalogue(config, observe_unlocked(config))
-        except OSError as exc:
-            report.catalogue_error = str(exc)
-        try:
             if old_snapshot.exists():
                 require_safe_path(config, old_snapshot)
                 _retire_path(old_snapshot)
                 report.retired_snapshot = old_rel
         except (OSError, StateError) as exc:
-            report.notes.append(f"snapshot {old_rel} could not be retired: {exc}; 'haai-skills refresh' retries")
+            report.notes.append(f"snapshot {old_rel} could not be retired: {exc}; run 'haai-skills refresh', then check 'haai-skills status'")
         try:
             old_snapshot.parent.rmdir()  # only succeeds when nothing is left
         except OSError:
             pass
+        try:
+            write_catalogue(config, observe_unlocked(config))
+        except OSError as exc:
+            report.catalogue_error = str(exc)
         return report
 
 

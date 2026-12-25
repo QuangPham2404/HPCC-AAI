@@ -19,7 +19,7 @@ The Skills Library ships in the same uv project and locked environment as the RA
 bash implementation/setup-env.sh                 # uv + managed CPython 3.12, uv sync --locked (no privileges)
 implementation/.venv/bin/haai-skills --version   # Skills Library entry point
 implementation/.venv/bin/haai-rag --version      # RAG entry point (unchanged)
-bash testing/skills04/run_tests.sh               # complete Skills chain + environment smoke
+bash testing/skills04_fix/run_tests.sh           # complete Skills chain + environment smoke
 ```
 
 ## 2. Administrator workflow
@@ -94,13 +94,20 @@ Exit codes: 0 success; 1 operational failure (invalid packages, failed/conflicti
 | Remove a skill | `unpublish NAME`, delete the source directory, `refresh` drops the withdrawn entry. |
 | Inspect | `status` (counts, dirty/invalid/missing source, integrity, lock, service) and `CATALOG.md` (links, descriptions, publication/validation state, diagnostics). |
 
-Failure safety: an invalid source or staged copy never activates; the previous valid state is preserved. A catalogue failure after activation is reported and repaired by `refresh`. Leftovers of an interrupted publication are reported by `status` and retired by `refresh`; unexpected files in `published/` are only reported.
+Failure safety: an invalid source or staged copy never activates; the previous valid state is preserved. A catalogue failure after activation is reported and repaired by `refresh`. Leftovers of an interrupted publication are reported by `status` and retired by `refresh` when they are provably HAAI's own (strictly named staging directories, or snapshot directories whose content matches the checksum they are named after); everything else in `published/` is only reported.
+
+Discovery always describes the approved snapshot: `list_skills`/`search_skills` read name, description, category and scope from the verified active snapshot, so a source edit followed by `refresh` changes `CATALOG.md` (which shows the current source plus *source modified*) but not what agents see until you `publish`.
 
 ### 2.5 Maintenance boundaries and recovery
 
 - **Dirty source** (*source modified*): the published snapshot stays active until you `publish` or `unpublish`; editing never changes what consumers see.
 - **Missing or invalid source of a published skill**: the active snapshot is retained and served; `status`/`CATALOG.md` report it. Restore the source or `unpublish`.
-- **Missing active snapshot or unreadable registry**: integrity failure — retrieval is refused for the affected skill (or the whole library, for the registry); nothing falls back to the source and nothing is repaired automatically. Restore the registry from your own backup or `publish` again (republishing recreates the snapshot); remove unexpected files manually.
+- **Missing or corrupt active snapshot**: integrity failure of that skill; other skills stay available. Every read recomputes the package checksum, so any changed, added or deleted file in `published/` (even one that was not requested) makes `status` report *corrupt snapshot*, hides the skill from discovery and refuses both retrieval tools. Nothing falls back to the source, and `refresh` never repairs it. Recover explicitly: review the source, then `publish NAME` (unchanged source restores the same revision, edited source activates a new one), or `unpublish NAME` to withdraw it. If the recovery fails, the skill simply stays unavailable.
+- **Unsafe state** (*unsafe published entry*): the registry entry does not name the skill's own canonical snapshot (`<published>/<name>/<revision>`, revision = checksum), or part of that path is a symlink or not a directory. Retrieval, `publish`, `unpublish` and `refresh` all refuse and change nothing. Inspect it manually: remove the symlink, or restore `registry.json` from your backup. Without a backup, stop the service, move `registry.json` aside (every skill is then unpublished) and `publish` each reviewed skill again. The same state results from changing `library.published` while skills are published; unpublish first or change it back.
+- **Unreadable or lost registry**: an unreadable registry stops the whole library until you restore it. With an absent registry nothing is published and the first `refresh` keeps all existing snapshots, reported as unexpected, so a backup can still be restored; once a new registry exists, a later `refresh` retires verified, unreferenced snapshots.
+- **Unexpected entries in `published/`**: never deleted automatically, including other snapshots of a skill whose active snapshot is missing or corrupt. `publish` refuses a target location that is occupied by unverified content. Inspect and remove them manually.
+- **Lowered package limits**: a published snapshot larger than `limits.max_package_bytes`/`max_package_files` can no longer be verified and is reported as corrupt; restore the limit or republish a smaller package. Lowering `limits.max_file_bytes` only affects retrieval of the larger files.
+- **Registries written before SKILLS-04-FIX**: no migration step and no format change. Draft metadata recorded for a published skill is never served, and the next `refresh` replaces it with the approved snapshot's metadata; publication state and revisions are preserved.
 - **Coordination**: mutating commands serialize on the instance lock (bounded wait, then an error); the service only takes the shared lock per call. The kernel releases the lock when a process exits or is killed, so there is no stale-lock recovery. Never delete `.haai-skills.lock`. Verified with real processes on local ext4 and on the PRACE NFSv4.2 home, including login-pod ↔ compute-node contention.
 - **Service lifecycle**: `serve` is a foreground process; stop it with Ctrl-C (or SIGTERM). It holds no lock, so maintenance works while it runs; configuration changes to host/port/endpoint apply on the next start.
 
@@ -152,7 +159,9 @@ The service exposes exactly these four tools. There is no browse, write, adminis
 | `E_REFERENCE_MISSING` / `E_REFERENCE_UNSAFE` | Fix relative links in Markdown; absolute paths, `..` and hidden targets are rejected. |
 | `publish` exits 1 with "source package is invalid" | Run `validate NAME`, fix the findings, publish again (nothing was activated). |
 | `status` shows *source modified* | Edit detected after publication; `publish` to activate a new revision. |
-| `status` shows *SOURCE MISSING* or *missing active snapshot* | Published skill without source/snapshot: restore, republish or unpublish; no automatic fallback. |
+| `status` shows *SOURCE MISSING* or *missing snapshot* | Published skill without source/snapshot: restore, republish or unpublish; no automatic fallback. |
+| `status` shows *corrupt snapshot* / a client gets "failed integrity verification" | Files under `published/` were changed after approval; review the source and `publish` (or `unpublish`) the skill (§2.5). |
+| `status` shows *unsafe state* / a client gets "not a valid published location" | Registry entry or published path was altered or redirected; all maintenance of it is refused until you inspect it (§2.5). |
 | `cannot acquire the ... lock within Ns` | Another maintenance operation or reader holds the instance; wait and retry (bounded by `limits.*_wait_seconds`). |
 | `serve`: "could not bind" | Port in use; choose another `server.port` / `--port`. |
 | `serve` exits 1 before the banner (registry error) | Registry unreadable: restore it from backup; nothing is repaired automatically. |

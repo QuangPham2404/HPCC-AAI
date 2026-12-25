@@ -4,7 +4,8 @@ Every consumer-facing read goes through this module (SKILLS-DESIGN.md
 §6.3, §8.1). Under the instance's shared lock it checks the registry's
 active publication state for the requested skill, resolves the snapshot
 recorded there — never the editable source, a staging directory or an
-unreferenced revision — and reads exactly one file through a strict
+unreferenced revision — verifies that its complete content still is the
+approved revision (:mod:`haai_skills.snapshot`) and reads exactly one file through a strict
 package-relative path policy. Knowing a skill's name never bypasses the
 registry; a stale expected revision is rejected instead of silently mixing
 revisions; maintainer tests, hidden entries, binary resources, oversized
@@ -26,7 +27,7 @@ from .errors import InvalidRequestError, RetrievalError, StateError
 from .frontmatter import SKILL_FILENAME, SkillMetadata, parse_skill_markdown, validate_metadata
 from .locking import read_lock
 from .registry import Registry, SkillState, load_registry
-from .snapshot import MISSING, UNSAFE, SnapshotCheck, inspect_snapshot
+from .snapshot import MISSING, UNSAFE, SnapshotCheck, inspect_snapshot, matches_digest
 
 MAX_PATH_CHARS = 1024
 MAINTAINER_TESTS_DIR = "tests"
@@ -186,6 +187,16 @@ def _read_snapshot_file(config: Config, snapshot: Path, rel: str) -> bytes:
         raise RetrievalError(f"cannot read {rel}: {exc}") from exc
 
 
+def _read_verified_file(config: Config, entry: SkillState, check: SnapshotCheck, rel: str) -> bytes:
+    data = _read_snapshot_file(config, check.path, rel)
+    if not matches_digest(data, check.digests.get(rel)):
+        raise RetrievalError(
+            f"the active snapshot of {entry.name!r} failed integrity verification ({rel} changed while it was "
+            f"read); run 'haai-skills status'"
+        )
+    return data
+
+
 def _decode(data: bytes, rel: str) -> str:
     try:
         return data.decode("utf-8")
@@ -226,7 +237,7 @@ def get_skill(config: Config, name: str, expected_revision: str | None = None) -
         entry = _active_entry(registry, name)
         _check_revision(entry, expected_revision)
         snapshot = _checked_snapshot(config, entry)
-        data = _read_snapshot_file(config, snapshot.path, SKILL_FILENAME)
+        data = _read_verified_file(config, entry, snapshot, SKILL_FILENAME)
         text = _decode(data, SKILL_FILENAME)
         parsed = parse_skill_markdown(text)
         metadata, _, _ = validate_metadata(parsed.metadata_raw, name)
@@ -251,5 +262,5 @@ def get_skill_file(
         entry = _active_entry(registry, name)
         _check_revision(entry, expected_revision)
         snapshot = _checked_snapshot(config, entry)
-        data = _read_snapshot_file(config, snapshot.path, rel)
+        data = _read_verified_file(config, entry, snapshot, rel)
         return SkillFile(name=name, revision=str(entry.revision), path=rel, content=_decode(data, rel))

@@ -676,13 +676,15 @@ class ReadCoreTests(LibraryTestCase):
     def test_binary_and_symlink_targets_are_refused(self):
         with self.assertRaisesRegex(RetrievalError, "unsupported file type"):
             self.library.get_skill_file("job-debugging", "assets/logo.png")
-        snapshot = self.bundle / self.report.snapshot
+        # Published non-text content is refused on its own; a snapshot altered
+        # after publication is refused as a whole (SKILLS-04-FIX F3).
+        (self.bundle / "skills" / "job-debugging" / "references" / "binary.md").write_bytes(b"\xff\xfe\x00\x01")
+        snapshot = self.bundle / self.publish("job-debugging").snapshot
+        with self.assertRaisesRegex(RetrievalError, "not UTF-8"):
+            self.library.get_skill_file("job-debugging", "references/binary.md")
         (snapshot / "references" / "link.md").symlink_to(snapshot / "references" / "checklist.md")
         with self.assertRaisesRegex(RetrievalError, "symlink"):
             self.library.get_skill_file("job-debugging", "references/link.md")
-        (snapshot / "references" / "binary.md").write_bytes(b"\xff\xfe\x00\x01")
-        with self.assertRaisesRegex(RetrievalError, "not UTF-8"):
-            self.library.get_skill_file("job-debugging", "references/binary.md")
 
     def test_unpublished_and_unknown_skills_are_refused_by_name(self):
         self.library.unpublish("job-debugging")

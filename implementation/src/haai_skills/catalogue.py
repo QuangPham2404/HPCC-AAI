@@ -191,18 +191,14 @@ def render_catalogue(observation: Observation, config, generated_at: str) -> str
     for name in names:
         package = observation.scan.by_name(name)
         entry = observation.entry(name)
+        published = (observation.published_metadata or {}).get(name)
         if package is not None and package.metadata is not None:
-            description = package.metadata.description
-        elif entry is not None and entry.metadata:
-            description = entry.metadata.get("description")
+            described = package.metadata.to_dict()
+        elif published is not None:
+            described = published.to_dict()
         else:
-            description = None
-        category = None
-        scope = None
-        if package is not None and package.metadata is not None:
-            category, scope = package.metadata.category, package.metadata.scope
-        elif entry is not None and entry.metadata:
-            category, scope = entry.metadata.get("category"), entry.metadata.get("scope")
+            described = (entry.metadata if entry is not None else None) or {}
+        description, category, scope = (described.get(key) for key in ("description", "category", "scope"))
         scope_cell = " / ".join(part for part in (category, scope) if part) if (category or scope) else None
         lines.append(
             "| "

@@ -203,6 +203,12 @@ class PublishedMetadataTests(FixTestCase):
         self.forge(metadata={"name": NAME, "description": DESC_B, "category": "Draft"})
         self.assert_published_view(DESC_A, revision)
         self.assertEqual(self.found("bravo"), [])
+        shutil.rmtree(self.config.source_dir / NAME)
+        self.skill(OTHER, "Handle other tasks on the cluster. Use when a user asks about other things.")
+        self.library.publish(OTHER)  # regenerates the catalogue only
+        catalogue = self.config.catalogue_path.read_text()
+        self.assertIn("alpha accounting", catalogue)
+        self.assertNotIn("bravo", catalogue)
         self.library.refresh()
         entry = self.registry()["skills"][NAME]
         self.assertEqual((entry["state"], entry["revision"]), ("published", revision))
@@ -683,6 +689,7 @@ class SnapshotIntegrityTests(FixTestCase):
         self.assertEqual(self.library.unpublish(NAME).retired_snapshot, self.good.snapshot)
         with self.assertRaisesRegex(RetrievalError, "not published"):
             self.library.get_skill(NAME)
+        self.assertIn("No validation findings or integrity discrepancies.", self.config.catalogue_path.read_text())
         self.assertEqual(self.library.publish(NAME).revision, self.good.revision)
         self.assertTrue(self.library.status().integrity_ok)
 
@@ -703,6 +710,13 @@ class SnapshotIntegrityTests(FixTestCase):
         self.forge(checksum=actual)
         self.assert_not_served()
         self.assertFalse(self.library.status().integrity_ok)
+
+    def test_another_skills_package_is_refused_even_with_a_matching_checksum(self):
+        entry = self.registry()["skills"][OTHER]
+        target = self.config.published_dir / NAME / entry["revision"]
+        shutil.copytree(self.bundle / entry["snapshot"], target)
+        self.forge(revision=entry["revision"], checksum=entry["checksum"], snapshot=f"published/{NAME}/{entry['revision']}")
+        self.assert_corrupt()
 
     def test_missing_corrupt_and_withdrawn_are_distinguished(self):
         shutil.rmtree(self.snapshot())
@@ -747,6 +761,7 @@ class SnapshotIntegrityTests(FixTestCase):
         self.skill(NAME, DESC_B)
         report = self.library.publish(NAME)
         self.assertTrue(report.retired_previous)
+        self.assertIn("No validation findings or integrity discrepancies.", self.config.catalogue_path.read_text())
         self.assertEqual(self.listed()[NAME]["description"], DESC_B)
         self.assertTrue(self.library.status().integrity_ok)
 

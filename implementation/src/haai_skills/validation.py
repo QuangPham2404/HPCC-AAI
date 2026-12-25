@@ -282,7 +282,8 @@ def package_digest(root: Path, limits: Config) -> tuple[str | None, dict[str, st
             continue
         if finding.code in ("E_TOO_MANY_FILES", "E_PACKAGE_TOO_LARGE"):
             return None, {}, "the content exceeds the configured package limits"
-        return None, {}, f"the content contains an unsupported entry ({finding.code})"
+        kind = finding.code.removeprefix("E_").replace("_", " ").lower()
+        return None, {}, f"the content contains an unsupported entry ({kind})"
     digests: dict[str, str] = {}
     return compute_checksum(entries, root, digests), digests, None
 

@@ -15,7 +15,9 @@ and each mutating operation — therefore obtains the active snapshot through
 The only valid location of a revision is ``<published>/<name>/<revision>``
 below the *configured* published directory, reached without any symlink.
 Details never contain registry-supplied paths, so they are safe to show to
-remote clients. Callers hold the instance's shared or exclusive lock.
+remote clients. Verification hashes the complete package on every use and is
+deliberately not cached: file timestamps cannot prove that content is
+unchanged, and the work is bounded by the package limits. Callers hold the instance's shared or exclusive lock.
 """
 
 from __future__ import annotations
@@ -152,15 +154,30 @@ def inspect_snapshot(config: Config, entry: SkillState) -> SnapshotCheck:
         return SnapshotCheck(UNSAFE, path, problem)
     if not path.exists():
         return SnapshotCheck(MISSING, path, "the snapshot directory does not exist")
-    metadata = _read_metadata(path, entry.name)
+    checksum, digests, problem = package_digest(path, config)
+    if problem:
+        return SnapshotCheck(CORRUPT, path, problem)
+    if checksum != entry.revision:
+        return SnapshotCheck(CORRUPT, path, "the content does not match the approved revision")
+    metadata = _read_metadata(path, entry.name, digests)
     if metadata is None:
         return SnapshotCheck(CORRUPT, path, f"{SKILL_FILENAME} has no valid metadata for this skill")
-    return SnapshotCheck(OK, path, metadata=metadata)
+    return SnapshotCheck(OK, path, metadata=metadata, digests=digests)
 
 
-def _read_metadata(path: Path, name: str) -> SkillMetadata | None:
+def matches_digest(data: bytes, expected: str | None) -> bool:
+    """Whether bytes just read are the ones covered by a verification, so an
+    uncoordinated edit between hashing and reading is noticed."""
+
+    return expected is not None and hashlib.sha256(data).hexdigest() == expected
+
+
+def _read_metadata(path: Path, name: str, digests: dict[str, str]) -> SkillMetadata | None:
     try:
-        parsed = parse_skill_markdown((path / SKILL_FILENAME).read_bytes().decode("utf-8"))
+        data = (path / SKILL_FILENAME).read_bytes()
+        if not matches_digest(data, digests.get(SKILL_FILENAME)):
+            return None
+        parsed = parse_skill_markdown(data.decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValidationError):
         return None
     metadata, errors, _ = validate_metadata(parsed.metadata_raw, name)

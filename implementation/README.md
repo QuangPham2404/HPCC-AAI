@@ -43,6 +43,7 @@ bash testing/rag06/run_tests.sh      # RAG-06 dashboard suite + RAG-05..02 regre
 bash testing/skills01/run_tests.sh   # SKILLS-01 suite (core/validation/CLI) + smoke/dependency check
 bash testing/skills02/run_tests.sh   # SKILLS-02 suite (registry, catalogue, publication, coordination) + SKILLS-01 regression
 bash testing/skills03/run_tests.sh   # SKILLS-03 suite (search, MCP service, live maintenance) + SKILLS-02/01 regressions
+bash testing/skills04_fix/run_tests.sh  # SKILLS-04-FIX F1–F3 regressions + the complete Skills chain below
 bash testing/skills04/run_tests.sh   # SKILLS-04 suite (independence, reproducibility, portability) + complete Skills chain + smoke
 ```
 
@@ -104,19 +105,20 @@ implementation/.venv/bin/haai-skills status    --bundle /path/to/my-cluster-skil
 | Command | Semantics |
 | --- | --- |
 | `validate [name]` | Deterministic checks on one or all editable packages (structure, safe YAML frontmatter, relative references, package safety). Read-only; records nothing; never executes scripts. |
-| `refresh` | Rescans `skills/`, records validation evidence per package in `registry.json`, removes registry entries of deleted *unpublished* packages, retires leftovers of interrupted publications and regenerates `CATALOG.md`. Never publishes, unpublishes or replaces an active snapshot. |
-| `publish <name>` | Validates the source, stages an independent copy under `published/<name>/.staging-*`, validates exactly that staged material, computes its SHA-256 checksum (the revision), moves it to the immutable location `published/<name>/<revision>/`, activates it by atomically replacing `registry.json`, regenerates the catalogue and retires the previous revision. Invalid source or staged material fails before activation and preserves the previous valid state. |
-| `unpublish <name>` | Deactivates the registry entry first (access removed), regenerates the catalogue, then retires the snapshot. Editable source is retained. |
-| `status` | Read-only report: package/valid/invalid/published counts, published skills with modified, invalid or missing source, registry validity, missing active snapshots, orphaned staging/snapshot directories, unexpected entries in the published tree, lock state and service observation. Exit 1 when an integrity failure exists. |
+| `refresh` | Rescans `skills/`, records validation evidence per package in `registry.json`, removes registry entries of deleted *unpublished* packages, retires verified leftovers of interrupted publications and regenerates `CATALOG.md`. Never publishes, unpublishes or replaces an active snapshot, and refuses while any published entry is in an unsafe state. |
+| `publish <name>` | Validates the source, stages an independent copy under `published/<name>/.staging-*`, validates exactly that staged material, computes its SHA-256 checksum (the revision), moves it to the immutable location `published/<name>/<revision>/`, activates it by atomically replacing `registry.json`, retires the previous revision and regenerates the catalogue. Invalid source or staged material fails before activation and preserves the previous valid state. |
+| `unpublish <name>` | Deactivates the registry entry first (access removed), retires the snapshot, then regenerates the catalogue. Editable source is retained. |
+| `status` | Read-only report: package/valid/invalid/published counts, published skills with modified, invalid or missing source, registry validity, missing, corrupt and unsafe active snapshots, orphaned staging/snapshot directories, unexpected entries in the published tree, lock state and service observation. Exit 1 when an integrity failure exists. |
 
 Typical workflow: copy a package into `skills/` → `validate` → `refresh` (catalogue/registry) → `publish` → later edit the source → `status` shows *source modified* → `publish` activates a new revision (or `unpublish` first for planned downtime) → delete the source and `refresh` to drop a withdrawn entry. Every mutating command holds the instance's exclusive lock only for its own duration, so publication and withdrawal work while the read-only MCP service (`serve`, below) is running.
 
 #### Publication state, snapshots and recovery boundaries
 
 - `registry.json` is authoritative for which validated snapshot is published; `CATALOG.md` is a derived administrative view (never an access list); the editable `skills/` tree is authoritative for content and is never served.
-- A published snapshot is an independent copy; editing or deleting the source never changes it. `status`/`refresh` surface *source modified*, *source invalid* or *source missing* for published skills, and the active snapshot is retained until explicit `publish`/`unpublish`. A missing active snapshot or an unreadable registry is an integrity failure: retrieval is refused (never a fallback to source) and nothing is repaired automatically — fix the cause, then `publish` again or restore the registry from your own backup.
+- A published snapshot is an independent copy; editing or deleting the source never changes it. `status`/`refresh` surface *source modified*, *source invalid* or *source missing* for published skills, and the active snapshot is retained until explicit `publish`/`unpublish`. A missing or corrupt active snapshot or an unreadable registry is an integrity failure: retrieval is refused (never a fallback to source) and nothing is repaired automatically — fix the cause, then `publish` again or restore the registry from your own backup.
+- One policy (`snapshot.py`) guards every reader and mutation: the active snapshot must be the canonical `<published>/<name>/<revision>` directory, reached without symlinks, and its recomputed package checksum must equal the revision. Discovery metadata is read from that verified snapshot, never from the source or the registry copy. Entries with a malformed identity or redirected path are *unsafe*: nothing is read, written or deleted. Verification runs on every call without a cache and is bounded by the package limits. Recovery procedures: [usage guide §2.5](../docs/SKILLS-USAGE-GUIDE.md).
 - Failures before activation leave the previous valid state untouched. A failure after activation (catalogue generation, retirement of the previous revision) is reported by the command and reconciled by `refresh`; the registry and the valid snapshot, not a stale catalogue, govern retrieval.
-- Leftovers of an interrupted publication (staging directories, unreferenced snapshot directories) are reported by `status` and retired by `refresh`; unexpected files in `published/` are only reported and must be inspected manually.
+- Leftovers of an interrupted publication (strictly named staging directories, unreferenced snapshot directories whose content matches their checksum name) are reported by `status` and retired by `refresh`; anything else in `published/` is only reported and must be inspected manually.
 
 #### Coordination, locking and its limits
 
@@ -153,6 +155,7 @@ implementation/src/haai_skills/
   catalogue.py    # generated CATALOG.md (observation model + Markdown rendering)
   maintenance.py  # observation, refresh, publish, unpublish and status operations
   locking.py      # per-instance flock coordination (exclusive mutations, shared reads, bounded waits)
+  snapshot.py     # publication path/identity/content policy for active snapshots (ok, missing, corrupt, unsafe)
   retrieval.py    # read-only active-snapshot access (listing, SKILL.md, permitted supporting files)
   search.py       # deterministic bounded keyword search over published metadata
   service.py      # stateless, sanitized read-only service layer behind the MCP tools
