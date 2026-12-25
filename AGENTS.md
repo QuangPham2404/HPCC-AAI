@@ -42,6 +42,7 @@ Before finishing or handing off:
 | [SKILLS-DESIGN.md](planning/design/SKILLS-DESIGN.md) | Approved Skills Library architecture, stack, publication and acceptance criteria |
 | [TOOLS-DESIGN.md](planning/design/TOOLS-DESIGN.md) | Approved Software Tools architecture, package contract, publication, execution governance and acceptance criteria |
 | [SKILLS_IMPLEMENTATION_PLAN.md](planning/SKILLS_IMPLEMENTATION_PLAN.md) | Skills Library stage/dependency map; task files remain execution specifications |
+| [TOOLS_IMPLEMENTATION_PLAN.md](planning/TOOLS_IMPLEMENTATION_PLAN.md) | Software Tools ordered stage/dependency map and common testing/environment safeguards; task files remain execution specifications |
 | `planning/investigation/` | Reference investigations |
 | `TASK/` | Assigned implementation tasks and their progress reports |
 | `TASK/TASK.md` | Template for new tasks |
