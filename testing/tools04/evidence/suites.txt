@@ -1,0 +1,53 @@
+# TOOLS-04 — commit 87930fa1aaed5f9ec576ade2d0aa59cb02454a25
+# PRACE accumulated suites (CPU job 3445), bundles on the NFSv4 home
+job 3445
+3445_0        COMPLETED      0:0   00:00:59 
+=== task 0 on <compute-node> — stamp 87930fa1aaed5f9ec576ade2d0aa59cb02454a25 ===
+<nfs-server>:/home nfs4 209612800 3148800 206464000   2% /home
+=== tools04 suite ===
+SUITE tools04: ran 13 of 13 tests, 0 failed class(es)
+=== tools03 suite ===
+SUITE tools03: ran 25 of 25 tests, 0 failed class(es)
+=== tools02 suite ===
+SUITE tools02: ran 36 of 36 tests, 0 failed class(es)
+=== tools01 suite ===
+SUITE tools01: ran 42 of 42 tests, 0 failed class(es)
+=== environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 0 exit status: 0 ===
+scratch leftovers: 0
+commit 87930fa1aaed5f9ec576ade2d0aa59cb02454a25 on GitHub main (tip 87930fa1aaed5f9ec576ade2d0aa59cb02454a25)
+stamp 87930fa1aaed5f9ec576ade2d0aa59cb02454a25
+manifest OK 276 files
+manifest OK after testing
+0
+0
+
+# Local (WSL), isolated environment
+=== tools04 suite ===
+SUITE tools04: ran 13 of 13 tests, 0 failed class(es)
+=== tools03 suite ===
+SUITE tools03: ran 25 of 25 tests, 0 failed class(es)
+=== tools02 suite ===
+SUITE tools02: ran 36 of 36 tests, 0 failed class(es)
+=== tools01 suite ===
+SUITE tools01: ran 42 of 42 tests, 0 failed class(es)
+=== environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
+
+# Tests
+test_client_timeout_cancels_the_tool (test_tools04.CallTests.test_client_timeout_cancels_the_tool)
+test_concurrent_clients_share_the_limits (test_tools04.CallTests.test_concurrent_clients_share_the_limits)
+test_runtimes_results_and_errors (test_tools04.CallTests.test_runtimes_results_and_errors)
+test_damaged_state_is_hidden_and_refused (test_tools04.DiscoveryTests.test_damaged_state_is_hidden_and_refused)
+test_live_publish_withdraw_and_republish (test_tools04.DiscoveryTests.test_live_publish_withdraw_and_republish)
+test_only_native_tool_operations_exist (test_tools04.DiscoveryTests.test_only_native_tool_operations_exist)
+test_transport_rejects_foreign_origin_host_and_oversize (test_tools04.DiscoveryTests.test_transport_rejects_foreign_origin_host_and_oversize)
+test_killed_service_keeps_its_running_tool_closed (test_tools04.LifecycleTests.test_killed_service_keeps_its_running_tool_closed)
+test_signals_stop_running_tools (test_tools04.LifecycleTests.test_signals_stop_running_tools)
+test_startup_failures_are_explicit (test_tools04.LifecycleTests.test_startup_failures_are_explicit)
+test_status_does_not_mistake_other_responders (test_tools04.LifecycleTests.test_status_does_not_mistake_other_responders)
+test_two_instances_are_independent (test_tools04.MaintenanceTests.test_two_instances_are_independent)
+test_withdrawal_drains_a_live_call (test_tools04.MaintenanceTests.test_withdrawal_drains_a_live_call)

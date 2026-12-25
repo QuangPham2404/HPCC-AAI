@@ -45,12 +45,37 @@
 
 ## 2. Progress Report
 
-- **Status:** Not started.
-- **Last updated:** 25 December 2026 (task prepared; not assigned).
-- **Implementation summary / files:** Pending.
-- **Verification and evidence:** Pending; include exact commands, counts, tested SHA, PRACE stamp/job IDs, failures/retests and cleanup.
-- **Remaining limitations / blockers:** Pending.
-- **Handover:** Pending.
-- **Project-lead acceptance:** Pending.
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 25 December 2026.
+- **Implementation summary:** `implementation/src/haai_tools/server.py`; CLI command `serve`; service observation in `status`. Contract and connection: [implementation/README.md](../implementation/README.md#mcp-service).
+- **Main decisions:**
+  - Own `tools/list` and `tools/call` handlers on the SDK's low-level server. Its standard call decorator validates against cached definitions, which could be outdated after a withdrawal.
+  - Results are returned as `{tool, revision, result}`, because MCP structured content must be an object while a tool may return any JSON value.
+  - `status` reports `running` only if the answering service carries the instance token recorded by the process that holds the service lock.
+  - Requests with a non-loopback `Host` or `Origin` are rejected, so a web page cannot use a forwarded port.
+  - `serve` has no host or port options, so the service always matches `config.yaml`.
+- **Files:** `server.py`, `execution.py` (`wait_idle`), `cli.py`, `implementation/README.md`, `testing/tools_common/service.py`, `testing/tools04/`. No packaging, dependency, RAG or Skills change.
+- **Verification:** tested commit `87930fa1aaed5f9ec576ade2d0aa59cb02454a25` (pushed, GitHub SHA verified, stamp identical, manifest OK before and after).
 
-<!-- Agent: update this section, not Section 1, and PROGRESS.md after starting and at handover. -->
+| Check | Result |
+| --- | --- |
+| Local, isolated environment: `testing/tools04/run_tests.sh` | Tools-04 13/13, Tools-03 25/25, Tools-02 36/36, Tools-01 42/42, smoke and dependency check passed |
+| PRACE CPU job 3445 (`COMPLETED 0:0`), bundles on the NFSv4 home | Same counts, all passed |
+| `testing/tools04/ssh_demo.py`: two login-pod services through SSH forwarding, official SDK client | 16/16: live publish, withdrawal during a call, republication, two instances, status, duplicate refusal, clean stop |
+
+  Evidence: [testing/tools04/evidence/](../testing/tools04/evidence/). The local suites ran before a last change to the demo script only.
+- **Failures and retests:**
+  - Stopping with connected clients logged an SDK traceback; fixed by closing the sessions first and silencing that SDK logger during the stop.
+  - First PRACE run (`0c7cd90`, job 3441): suites passed, but the demo script did not stop its two services because it signalled their wrapper shell. The services were identified and stopped by PID (both ended cleanly), the script was fixed and everything rerun; the table shows the rerun.
+
+| Criterion | Status | Evidence (classes in `test_tools04.py`) |
+| --- | --- | --- |
+| T04-1 (AC8, AC3) | PASS | `DiscoveryTests`, demo |
+| T04-2 (AC6–AC8) | PASS | `CallTests`, `DiscoveryTests` |
+| T04-3 (AC5, AC7, AC9) | PASS | `MaintenanceTests`, `LifecycleTests` |
+| T04-4 (AC10, AC11 partial) | PASS | table above |
+
+- **Remaining limitations / blockers:** none blocking. No authentication beyond loopback and SSH. Real harnesses (OpenCode, Codex, Claude Code) were not tested; whether a client refreshes its tool list is up to the client.
+- **Cleanup:** task-owned PRACE tree, services and jobs removed.
+- **Handover:** TOOLS-05 may start.
+- **Project-lead acceptance:** Pending.
