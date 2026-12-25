@@ -47,7 +47,7 @@ from .config import Config
 from .errors import LockError, StateError, UnavailableError
 from .files import atomic_write
 from .process import (
-    HostIdentity, current_host, is_alive, is_scratch, new_scratch, remove_scratch, signal_processes, start_time,
+    HostIdentity, current_host, is_alive, is_scratch, new_scratch, remove_scratch, start_time, stop_processes,
     tool_processes,
 )
 from .registry import PUBLISHED, WITHDRAWING, load_json_state, read_registry, require_safe
@@ -57,6 +57,7 @@ _POLL_SECONDS = 0.05
 _MAX_STATE_BYTES = 1024 * 1024
 _MAX_EXECUTIONS = 256
 _EXPIRY_ALLOWANCE_SECONDS = 5.0
+_START_ALLOWANCE_SECONDS = 2.0
 _ID = re.compile(r"[0-9a-f]{32}")
 
 ACTIVE = "active"  # the owner is alive
@@ -275,10 +276,11 @@ def classify(record: Execution) -> str:
         return UNKNOWN
     if is_alive(*record.owner):
         return ACTIVE
-    # Two scans: a child caught between fork and exec shows no marker yet.
-    for attempt in range(2):
-        if attempt:
-            time.sleep(0.1)
+    # Two scans, so that a process being forked meanwhile is found. If the owner
+    # died before it recorded the child, that child may still be loading its
+    # program (slow on a network filesystem) and not show the marker yet.
+    for pause in (0.0, 0.1 if record.process else _START_ALLOWANCE_SECONDS):
+        time.sleep(pause)
         if tool_processes(record.id, record.process):
             return ORPHANED
     return IDLE
@@ -292,9 +294,10 @@ def reconcile(config: Config, tool: str | None = None) -> list[tuple[Execution, 
     with state_lock(config, shared=True):
         records = [item for item in read_executions(config, create=True).values() if tool in (None, item.tool)]
     states = [(record, classify(record)) for record in records]
-    for record, state in states:
+    for index, (record, state) in enumerate(states):
         if state == ORPHANED and record.expired:
-            signal_processes(record.id, record.process)
+            if stop_processes(record.id, record.process, config.cleanup_grace_seconds, ask_first=False):
+                states[index] = (record, IDLE)
     idle = {record.id: record for record, state in states if state == IDLE}
     if idle:
         _discard(config, set(idle))

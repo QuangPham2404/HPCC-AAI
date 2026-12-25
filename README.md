@@ -113,6 +113,8 @@ Detailed layouts for `implementation/` and `testing/` are decided at the end of 
 | [RAG Researcher Guide](docs/RAG-RESEARCHER-GUIDE.md) | Connect an agent harness to HAAI, use the knowledge service and troubleshoot common issues. |
 | [Skills Administrator Guide](docs/SKILLS-ADMIN-GUIDE.md) | Set up, publish, maintain, serve and recover a Skills Library bundle. |
 | [Skills Researcher Guide](docs/SKILLS-RESEARCHER-GUIDE.md) | Connect an agent harness, discover published skills and retrieve relevant guidance. |
+| [Tools Administrator Guide](docs/TOOLS-ADMIN-GUIDE.md) | Set up, publish, maintain, serve and recover a Software Tools bundle. |
+| [Tools Researcher Guide](docs/TOOLS-RESEARCHER-GUIDE.md) | Connect an agent harness and call approved cluster tools. |
 | [planning/investigation/](planning/investigation/) | Reference investigation findings (e.g. [AMD-RAG.md](planning/investigation/AMD-RAG.md) — the AMD HPC Assistant RAG knowledge base). |
 
 Future implementation planning should follow the agreed direction in [IDEA.md](IDEA.md) while resolving the open engineering decisions.

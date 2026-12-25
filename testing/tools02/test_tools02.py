@@ -561,6 +561,18 @@ class AdmissionTests(Base):
         orphan.wait()
         self.assertTrue(self.library.unpublish(NAME).changed)
 
+    def test_child_still_starting_when_its_owner_died_is_found(self):
+        """Its marker becomes visible only after a slow program start."""
+
+        holder = self.holder("hold", self.bundle, NAME)
+        holder.stdout.readline()
+        record = next(iter(read_executions(self.library.config).values()))
+        holder.kill()
+        holder.wait()
+        slow = subprocess.Popen(["bash", "-c", f"sleep 1; exec env {process.MARKER}={record.id} sleep 60"])
+        self.addCleanup(lambda: (slow.kill(), slow.wait()))
+        self.assertEqual(coordination.classify(record), "orphaned")
+
     def test_expired_orphan_is_stopped(self):
         holder = self.holder("hold", self.bundle, NAME)
         holder.stdout.readline()
@@ -572,7 +584,9 @@ class AdmissionTests(Base):
         holder.kill()
         holder.wait()
         with mock.patch.object(coordination.Execution, "expired", True):
-            self.assertTrue(self.library.unpublish(NAME).changed)
+            self.library.refresh()
+        self.assertEqual(read_executions(self.library.config), {}, "one command is enough")
+        self.assertIn("calculate_sum", self.advertised())
         self.assertEqual(orphan.wait(timeout=5), -9)
         self.assertIsNone(bystander.poll())
 

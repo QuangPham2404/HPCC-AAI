@@ -420,6 +420,8 @@ implementation/src/haai_rag/
 
 ## haai-tools — Software Tools Library package (PoC 1)
 
+Operation is described in the [Tools Administrator Guide](../docs/TOOLS-ADMIN-GUIDE.md) and [Tools Researcher Guide](../docs/TOOLS-RESEARCHER-GUIDE.md); this section covers the implementation contract.
+
 `implementation/src/haai_tools/` holds the Software Tools Library core and the `haai-tools` CLI ([TOOLS-DESIGN.md](../planning/design/TOOLS-DESIGN.md)). It ships in the same uv project and locked environment as `haai-rag` and `haai-skills` (additive packaging, unchanged `uv.lock`) and never imports either of them. Argument schemas are evaluated with `jsonschema`, which the pinned MCP SDK already requires.
 
 ### Bundle and package contract
@@ -543,4 +545,4 @@ The service has no authentication; it relies on loopback and SSH. Every tool run
 
 ### Tests
 
-`bash testing/tools04/run_tests.sh` runs the accumulated Tools suites concurrently, then the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks; `testing/tools02/prace-crosshost.sh` checks coordination between two hosts on NFS. `testing/tools04/ssh_demo.py` demonstrates two services on the login pod through SSH forwarding with the official SDK client.
+`bash testing/tools05/run_tests.sh` runs the accumulated Tools suites concurrently, then the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks; `testing/tools02/prace-crosshost.sh` checks coordination between two hosts on NFS. `testing/tools04/ssh_demo.py` demonstrates two services on the login pod through SSH forwarding with the official SDK client.
