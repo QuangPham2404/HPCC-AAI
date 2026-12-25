@@ -290,7 +290,7 @@ A tool stays closed until its earlier processes are proven gone. `status` shows 
 | `active` | Running normally. |
 | `idle` | The service died; nothing runs any more. `refresh`, `unpublish` or a service restart clears it. |
 | `orphaned` | The service died, but the tool still runs. It is stopped after its time limit by the same commands. |
-| `unknown` | Started on another host, or before a reboot or container restart. It cannot be checked here. Run `refresh` or `unpublish` on that host. |
+| `unknown` | Started on another host, or before a reboot or container restart. It cannot be checked here. If the `service` line says `elsewhere`, it may simply be a running call. Otherwise run `refresh` or `unpublish` on that host. |
 
 If that host no longer exists, first verify that nothing started there still runs. Then confirm it for this tool:
 
