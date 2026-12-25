@@ -169,6 +169,10 @@ def _handle_refresh(args) -> int:
         print(f"  removed   : {', '.join(report.removed)} (unpublished entries without source)")
     if report.retired:
         print(f"  retired   : {', '.join(report.retired)} (unreferenced snapshot/staging leftovers)")
+    if report.inconsistent:
+        print(f"  integrity : active snapshot missing or corrupt for {', '.join(report.inconsistent)} (not served; republish or unpublish)")
+    if report.unexpected:
+        print(f"  unexpected: {', '.join(report.unexpected)} (left untouched; inspect manually)")
     for note in report.retirement_errors:
         print(f"  warning   : could not retire {note}")
     if report.catalogue_error:
@@ -263,12 +267,18 @@ def _handle_status(args) -> int:
     )
     print(
         f"  integrity   : {counts['missing_snapshots']} missing active snapshots, "
+        f"{counts['corrupt_snapshots']} corrupt active snapshots, "
+        f"{counts['unsafe_entries']} unsafe published entries, "
         f"{counts['orphan_staging']} orphaned staging directories, "
         f"{counts['orphan_snapshots']} orphaned snapshots, "
         f"{len(observation.unexpected_entries or [])} unexpected published entries"
     )
     for name in observation.missing_snapshots or []:
         print(f"    missing snapshot: {name}")
+    for name, detail in (observation.corrupt_snapshots or {}).items():
+        print(f"    corrupt snapshot: {name} ({detail}); republish or unpublish it")
+    for name, detail in (observation.unsafe_entries or {}).items():
+        print(f"    unsafe state: {name} ({detail}); inspect it manually")
     for rel in (observation.orphan_staging or []) + (observation.orphan_snapshots or []):
         print(f"    orphan: {rel}")
     for rel in observation.unexpected_entries or []:

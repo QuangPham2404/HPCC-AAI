@@ -41,7 +41,7 @@ _POLL_INTERVAL = 0.05
 
 def _open_lock_file(path: Path) -> int:
     try:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644)
     except OSError as exc:
         raise LockError(f"cannot open the maintenance lock file {path}: {exc}") from exc
     return fd

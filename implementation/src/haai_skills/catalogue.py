@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .frontmatter import SkillMetadata
 from .registry import Registry, SkillState
 
 DESCRIPTION_CELL_LIMIT = 300
@@ -32,6 +33,9 @@ class Observation:
     registry: Registry | None
     registry_error: str | None = None
     missing_snapshots: list[str] | None = None
+    corrupt_snapshots: dict[str, str] | None = None
+    unsafe_entries: dict[str, str] | None = None
+    published_metadata: dict[str, SkillMetadata] | None = None
     orphan_staging: list[str] | None = None
     orphan_snapshots: list[str] | None = None
     unexpected_entries: list[str] | None = None
@@ -71,6 +75,8 @@ class Observation:
             "orphan_staging": len(self.orphan_staging or []),
             "orphan_snapshots": len(self.orphan_snapshots or []),
             "missing_snapshots": len(self.missing_snapshots or []),
+            "corrupt_snapshots": len(self.corrupt_snapshots or {}),
+            "unsafe_entries": len(self.unsafe_entries or {}),
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -81,6 +87,8 @@ class Observation:
             "registry": self.registry.to_dict() if self.registry else None,
             "registry_error": self.registry_error,
             "missing_snapshots": self.missing_snapshots or [],
+            "corrupt_snapshots": self.corrupt_snapshots or {},
+            "unsafe_entries": self.unsafe_entries or {},
             "orphan_staging": self.orphan_staging or [],
             "orphan_snapshots": self.orphan_snapshots or [],
             "unexpected_entries": self.unexpected_entries or [],
@@ -108,7 +116,13 @@ def _publication_cell(observation: Observation, name: str) -> str:
     entry = observation.entry(name)
     if entry is None or not entry.is_published:
         return "Unpublished"
+    if name in (observation.unsafe_entries or {}):
+        return "Published — **UNSAFE STATE** (not served; see Diagnostics)"
     parts = [f"Published — revision `{entry.revision[:12]}`"]
+    if name in (observation.corrupt_snapshots or {}):
+        parts.append("**SNAPSHOT CORRUPT** (not served; republish or unpublish)")
+    elif name in (observation.missing_snapshots or []):
+        parts.append("**SNAPSHOT MISSING** (not served; republish or unpublish)")
     if entry.published_at:
         parts.append(f"published {entry.published_at}")
     if observation.source_missing(name):
@@ -163,6 +177,8 @@ def render_catalogue(observation: Observation, config, generated_at: str) -> str
         f"| Published, source invalid | {counts['published_source_invalid']} |",
         f"| Published, source missing | {counts['published_missing_source']} |",
         f"| Missing active snapshots | {counts['missing_snapshots']} |",
+        f"| Corrupt active snapshots | {counts['corrupt_snapshots']} |",
+        f"| Unsafe published entries | {counts['unsafe_entries']} |",
         f"| Orphaned staging directories | {counts['orphan_staging']} |",
         f"| Orphaned snapshot directories | {counts['orphan_snapshots']} |",
         "",
@@ -223,12 +239,16 @@ def render_catalogue(observation: Observation, config, generated_at: str) -> str
         issues.append("- registry: absent (no publication state yet; `haai-skills refresh` creates it)")
     for name in observation.missing_snapshots or []:
         issues.append(f"- integrity: active snapshot of published skill `{name}` is missing — retrieval is refused; republish or unpublish")
+    for name, detail in (observation.corrupt_snapshots or {}).items():
+        issues.append(f"- integrity: active snapshot of published skill `{name}` does not match its approved revision ({detail}) — retrieval is refused; republish or unpublish")
+    for name, detail in (observation.unsafe_entries or {}).items():
+        issues.append(f"- integrity: publication state of `{name}` is unsafe ({detail}) — retrieval and maintenance are refused; inspect it manually")
     for path in observation.orphan_staging or []:
         issues.append(f"- leftover: interrupted publication staging directory `{path}` (`haai-skills refresh` retires it)")
     for path in observation.orphan_snapshots or []:
         issues.append(f"- leftover: snapshot directory `{path}` is not referenced by the registry (`haai-skills refresh` retires it)")
     for path in observation.unexpected_entries or []:
-        issues.append(f"- unexpected entry in the published tree: `{path}` (inspect and remove manually)")
+        issues.append(f"- unexpected or ambiguous entry in the published tree: `{path}` (never removed automatically; inspect it manually)")
     if issues:
         any_diagnostic = True
         lines.extend(["### Library state", ""] + issues + [""])

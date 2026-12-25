@@ -142,9 +142,12 @@ def _name_is_text(name: str) -> bool:
     return _CONTROL_CHARS.search(name) is None and "\\" not in name
 
 
-def _walk_package(root: Path, limits: Config) -> tuple[list[Entry], list[Diagnostic], int, int]:
+def _walk_package(
+    root: Path, limits: Config, *, stop_at_limits: bool = False
+) -> tuple[list[Entry], list[Diagnostic], int, int]:
     """Walk one package deterministically (sorted at every level), refusing
-    symlinks, special files, hidden or malformed names and oversized trees."""
+    symlinks, special files, hidden or malformed names and oversized trees.
+    ``stop_at_limits`` ends the walk once a package limit is exceeded."""
 
     entries: list[Entry] = []
     errors: list[Diagnostic] = []
@@ -198,6 +201,9 @@ def _walk_package(root: Path, limits: Config) -> tuple[list[Entry], list[Diagnos
                 continue
             file_count += 1
             total_bytes += info.st_size
+            if stop_at_limits and (file_count > limits.max_package_files or total_bytes > limits.max_package_bytes):
+                pending.clear()
+                break
             entries.append(Entry(rel, _ENTRY_FILE, info.st_size))
             if len(rel) > MAX_PATH_CHARS:
                 errors.append(_error("E_PATH_TOO_LONG", f"relative path exceeds {MAX_PATH_CHARS} characters", rel))
@@ -227,11 +233,11 @@ def _walk_package(root: Path, limits: Config) -> tuple[list[Entry], list[Diagnos
     return entries, errors, file_count, total_bytes
 
 
-def compute_checksum(entries: list[Entry], root: Path) -> str:
+def compute_checksum(entries: list[Entry], root: Path, digests: dict[str, str] | None = None) -> str:
     """Deterministic SHA-256 over the sorted relative paths and the content
     of every entry (symlink targets and special entries are hashed as
     markers). Identifiers content only — never authorship, safety or
-    correctness."""
+    correctness. ``digests`` collects the SHA-256 of every regular file."""
 
     hasher = hashlib.sha256()
     for entry in sorted(entries, key=lambda item: item.rel):
@@ -249,6 +255,8 @@ def compute_checksum(entries: list[Entry], root: Path) -> str:
                             break
                         digest.update(chunk)
                 hasher.update(digest.hexdigest().encode("ascii"))
+                if digests is not None:
+                    digests[entry.rel] = digest.hexdigest()
             except OSError:
                 hasher.update(b"unreadable")
         elif entry.kind == _ENTRY_SYMLINK:
@@ -258,6 +266,25 @@ def compute_checksum(entries: list[Entry], root: Path) -> str:
             hasher.update(b"special")
         hasher.update(b"\n")
     return hasher.hexdigest()
+
+
+def package_digest(root: Path, limits: Config) -> tuple[str | None, dict[str, str], str | None]:
+    """Checksum of one stored snapshot, using the same hash as publication.
+
+    Returns (checksum, per-file SHA-256 digests, problem). Content is hashed
+    only when the tree has a publishable structure and lies within the
+    package limits, so the work is bounded by the configured limits. The
+    per-file limit is a retrieval concern and does not affect identity."""
+
+    entries, findings, _, _ = _walk_package(root, limits, stop_at_limits=True)
+    for finding in findings:
+        if finding.code == "E_FILE_TOO_LARGE":
+            continue
+        if finding.code in ("E_TOO_MANY_FILES", "E_PACKAGE_TOO_LARGE"):
+            return None, {}, "the content exceeds the configured package limits"
+        return None, {}, f"the content contains an unsupported entry ({finding.code})"
+    digests: dict[str, str] = {}
+    return compute_checksum(entries, root, digests), digests, None
 
 
 def _read_text(path: Path, limits: Config) -> str:

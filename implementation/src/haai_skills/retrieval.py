@@ -26,7 +26,7 @@ from .errors import InvalidRequestError, RetrievalError, StateError
 from .frontmatter import SKILL_FILENAME, SkillMetadata, parse_skill_markdown, validate_metadata
 from .locking import read_lock
 from .registry import Registry, SkillState, load_registry
-from .snapshot import snapshot_metadata
+from .snapshot import MISSING, UNSAFE, SnapshotCheck, inspect_snapshot
 
 MAX_PATH_CHARS = 1024
 MAINTAINER_TESTS_DIR = "tests"
@@ -113,17 +113,21 @@ def _active_entry(registry: Registry, name: str) -> SkillState:
     return entry
 
 
-def _snapshot_root(config: Config, entry: SkillState) -> Path:
-    snapshot = config.bundle_dir / entry.snapshot
-    try:
-        resolved = snapshot.resolve()
-        if not resolved.is_relative_to(config.published_dir.resolve()) or resolved != snapshot:
-            raise RetrievalError(f"the active snapshot of {entry.name!r} is not a valid published location")
-        if not snapshot.is_dir() or snapshot.is_symlink():
-            raise RetrievalError(f"the active snapshot of {entry.name!r} is missing; run 'haai-skills status'")
-    except OSError as exc:
-        raise RetrievalError(f"cannot access the active snapshot of {entry.name!r}: {exc}") from exc
-    return snapshot
+def _checked_snapshot(config: Config, entry: SkillState) -> SnapshotCheck:
+    check = inspect_snapshot(config, entry)
+    if check.state == UNSAFE:
+        raise RetrievalError(
+            f"the active snapshot of {entry.name!r} is not a valid published location ({check.detail}); "
+            f"run 'haai-skills status'"
+        )
+    if check.state == MISSING:
+        raise RetrievalError(f"the active snapshot of {entry.name!r} is missing; run 'haai-skills status'")
+    if not check.ok:
+        raise RetrievalError(
+            f"the active snapshot of {entry.name!r} failed integrity verification ({check.detail}); "
+            f"run 'haai-skills status'"
+        )
+    return check
 
 
 def _check_revision(entry: SkillState, expected_revision: str | None) -> None:
@@ -200,26 +204,18 @@ def _published_skill(entry: SkillState, metadata: SkillMetadata) -> PublishedSki
 
 
 def list_published(config: Config) -> list[PublishedSkill]:
-    """Discovery metadata of every active published skill with an intact
-    snapshot, sorted by name. Skills whose snapshot is missing are omitted
-    and reported as integrity failures by ``status``."""
+    """Discovery metadata of every active published skill, read from its
+    verified snapshot and sorted by name. Skills whose snapshot is missing,
+    corrupt or unsafe are omitted and reported by ``status``."""
 
     with read_lock(config):
         registry = _load_checked_registry(config)
         skills = [
-            _published_skill(entry, metadata)
+            _published_skill(entry, check.metadata)
             for entry in registry.published
-            if _snapshot_intact(config, entry) and (metadata := snapshot_metadata(config, entry)) is not None
+            if (check := inspect_snapshot(config, entry)).ok and check.metadata is not None
         ]
     return sorted(skills, key=lambda skill: skill.name)
-
-
-def _snapshot_intact(config: Config, entry: SkillState) -> bool:
-    snapshot = config.bundle_dir / str(entry.snapshot)
-    try:
-        return snapshot.is_dir() and not snapshot.is_symlink() and (snapshot / SKILL_FILENAME).is_file()
-    except OSError:
-        return False
 
 
 def get_skill(config: Config, name: str, expected_revision: str | None = None) -> SkillDocument:
@@ -229,8 +225,8 @@ def get_skill(config: Config, name: str, expected_revision: str | None = None) -
         registry = _load_checked_registry(config)
         entry = _active_entry(registry, name)
         _check_revision(entry, expected_revision)
-        snapshot = _snapshot_root(config, entry)
-        data = _read_snapshot_file(config, snapshot, SKILL_FILENAME)
+        snapshot = _checked_snapshot(config, entry)
+        data = _read_snapshot_file(config, snapshot.path, SKILL_FILENAME)
         text = _decode(data, SKILL_FILENAME)
         parsed = parse_skill_markdown(text)
         metadata, _, _ = validate_metadata(parsed.metadata_raw, name)
@@ -254,6 +250,6 @@ def get_skill_file(
         registry = _load_checked_registry(config)
         entry = _active_entry(registry, name)
         _check_revision(entry, expected_revision)
-        snapshot = _snapshot_root(config, entry)
-        data = _read_snapshot_file(config, snapshot, rel)
+        snapshot = _checked_snapshot(config, entry)
+        data = _read_snapshot_file(config, snapshot.path, rel)
         return SkillFile(name=name, revision=str(entry.revision), path=rel, content=_decode(data, rel))

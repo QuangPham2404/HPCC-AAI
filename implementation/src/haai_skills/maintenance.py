@@ -6,7 +6,9 @@ registry; the editable source is never served. Every mutating operation holds
 the instance's exclusive lock for its whole duration and follows the same
 sequence:
 
-1. Load the registry (fail before touching anything when it is invalid).
+1. Check the generated layout and the registry entry against the publication
+   path policy (:mod:`haai_skills.snapshot`); fail before touching anything
+   when the registry is invalid or the skill's state is unsafe.
 2. Validate the requested source package.
 3. Stage an independent copy under ``published/<name>/.staging-*`` and
    validate exactly that staged material; compute its deterministic SHA-256
@@ -25,12 +27,16 @@ access is removed before the snapshot is retired. ``refresh`` reconciles the
 registry with the filesystem (validation evidence, removed unpublished
 entries, interrupted-operation leftovers) and never publishes, unpublishes or
 replaces an active snapshot.
+
+Deletion is limited to locations HAAI provably owns: the canonical snapshot of
+a policy-checked registry entry, strictly named staging directories, and
+unreferenced snapshot directories whose content still matches the checksum
+they are named after. Anything else below ``published/`` is reported only.
 """
 
 from __future__ import annotations
 
 import os
-import secrets
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,7 +45,7 @@ from typing import Any
 from .catalogue import Observation, render_catalogue
 from .config import Config
 from .errors import PublicationError, StateError
-from .frontmatter import SKILL_FILENAME, SkillMetadata
+from .frontmatter import SkillMetadata
 from .locking import lock_is_free, maintenance_lock, read_lock
 from .registry import (
     PUBLISHED,
@@ -50,10 +56,25 @@ from .registry import (
     utc_now,
     write_registry,
 )
-from .snapshot import snapshot_metadata
+from .snapshot import (
+    CORRUPT,
+    MISSING,
+    UNSAFE,
+    SnapshotCheck,
+    bundle_relative,
+    inspect_snapshot,
+    is_owned_snapshot,
+    is_staging_name,
+    path_problem,
+    require_name,
+    require_safe_layout,
+    require_safe_path,
+    snapshot_path,
+    staging_path,
+    valid_name,
+    valid_revision,
+)
 from .validation import LibraryReport, PackageReport, validate_library, validate_package
-
-STAGING_PREFIX = ".staging-"
 
 
 @dataclass
@@ -68,6 +89,8 @@ class RefreshReport:
     invalid: list[str] = field(default_factory=list)
     retired: list[str] = field(default_factory=list)
     retirement_errors: list[str] = field(default_factory=list)
+    unexpected: list[str] = field(default_factory=list)
+    inconsistent: list[str] = field(default_factory=list)
     catalogue_error: str | None = None
 
 @dataclass
@@ -107,51 +130,68 @@ class StatusReport:
         return data
 
 
-def _snapshot_dir(config: Config, entry: SkillState) -> Path:
-    return config.bundle_dir / entry.snapshot
+def _require_safe_entry(config: Config, registry: Registry | None, name: str) -> SnapshotCheck | None:
+    """Policy check before mutating ``name``: its published directory must not
+    be redirected and its active entry, if any, must not be unsafe. Returns
+    the active snapshot's classification, or None when unpublished."""
+
+    require_safe_path(config, config.published_dir / name)
+    entry = registry.get(name) if registry else None
+    if entry is None or not entry.is_published:
+        return None
+    check = inspect_snapshot(config, entry)
+    if check.state == UNSAFE:
+        raise StateError(_unsafe_message(name, check))
+    return check
 
 
-def _snapshot_intact(config: Config, entry: SkillState) -> bool:
-    snapshot = _snapshot_dir(config, entry)
-    try:
-        published_root = config.published_dir.resolve()
-        resolved = snapshot.resolve()
-        if not resolved.is_relative_to(published_root):
-            return False
-        return snapshot.is_dir() and not snapshot.is_symlink() and (snapshot / SKILL_FILENAME).is_file()
-    except OSError:
-        return False
+def _unsafe_message(name: str, check: SnapshotCheck) -> str:
+    return (
+        f"unsafe publication state of {name!r}: {check.detail}; nothing was changed. "
+        f"Inspect the registry and the published directory, or restore the registry from a backup"
+    )
 
 
-def _list_published_tree(config: Config, registry: Registry | None) -> tuple[list[str], list[str], list[str]]:
+def _list_published_tree(
+    config: Config, registry: Registry | None, checks: dict[str, SnapshotCheck]
+) -> tuple[list[str], list[str], list[str]]:
     """Return (orphan staging, orphan snapshots, unexpected entries) found
-    under the published directory, relative to the bundle."""
+    under the published directory, relative to the bundle. The first two
+    lists hold only provably HAAI-owned directories, which ``refresh`` may
+    retire. While the registry is absent or unreadable, or a skill's active
+    snapshot is not intact, its other snapshots may be the approved ones and
+    are therefore reported as unexpected instead."""
 
     staging: list[str] = []
     orphans: list[str] = []
     unexpected: list[str] = []
     root = config.published_dir
+    if path_problem(config, root):
+        return staging, orphans, [bundle_relative(config, root)]
     if not root.exists():
         return staging, orphans, unexpected
 
-    def rel(path: Path) -> str:
-        return Path(os.path.relpath(path, config.bundle_dir)).as_posix()
-
     for skill_dir in sorted(root.iterdir()):
-        if skill_dir.is_symlink() or not skill_dir.is_dir():
-            unexpected.append(rel(skill_dir))
+        if skill_dir.is_symlink() or not skill_dir.is_dir() or not valid_name(skill_dir.name):
+            unexpected.append(bundle_relative(config, skill_dir))
             continue
         entry = registry.get(skill_dir.name) if registry else None
-        active = entry.revision if entry is not None and entry.is_published else None
-        for child in sorted(skill_dir.iterdir()):
-            if child.name.startswith(STAGING_PREFIX):
-                staging.append(rel(child))
-            elif child.is_dir() and not child.is_symlink() and child.name != active:
-                orphans.append(rel(child))
-            elif child.name != active:
-                unexpected.append(rel(child))
-        if entry is None and not any(skill_dir.iterdir()):
-            orphans.append(rel(skill_dir))
+        check = checks.get(skill_dir.name)
+        active = check.path.name if check is not None and check.state != UNSAFE else None
+        unambiguous = registry is not None and (check is None or check.ok)
+        children = sorted(skill_dir.iterdir())
+        for child in children:
+            if child.name == active:
+                continue
+            rel = bundle_relative(config, child)
+            if is_staging_name(child.name) and child.is_dir() and not child.is_symlink():
+                staging.append(rel)
+            elif unambiguous and is_owned_snapshot(config, child):
+                orphans.append(rel)
+            else:
+                unexpected.append(rel)
+        if registry is not None and entry is None and not children:
+            orphans.append(bundle_relative(config, skill_dir))
     return staging, orphans, unexpected
 
 
@@ -167,15 +207,16 @@ def observe_unlocked(config: Config) -> Observation:
         registry = load_registry(config.registry_path)
     except StateError as exc:
         registry_error = str(exc)
-    missing = [
-        entry.name for entry in (registry.published if registry else []) if not _snapshot_intact(config, entry)
-    ]
-    staging, orphans, unexpected = _list_published_tree(config, registry)
+    checks = {entry.name: inspect_snapshot(config, entry) for entry in (registry.published if registry else [])}
+    staging, orphans, unexpected = _list_published_tree(config, registry, checks)
     return Observation(
         scan=scan,
         registry=registry,
         registry_error=registry_error,
-        missing_snapshots=missing,
+        missing_snapshots=[name for name, check in checks.items() if check.state == MISSING],
+        corrupt_snapshots={name: check.detail for name, check in checks.items() if check.state == CORRUPT},
+        unsafe_entries={name: check.detail for name, check in checks.items() if check.state == UNSAFE},
+        published_metadata={name: check.metadata for name, check in checks.items() if check.metadata is not None},
         orphan_staging=staging,
         orphan_snapshots=orphans,
         unexpected_entries=unexpected,
@@ -221,16 +262,21 @@ def _metadata_record(metadata: SkillMetadata | None) -> dict[str, Any] | None:
 
 
 def _retire_path(path: Path) -> None:
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.is_dir():
-        shutil.rmtree(path)
+    """Delete one owned directory. It is first renamed to a private staging
+    name, so an interrupted deletion never leaves a partial snapshot under a
+    revision name and ``refresh`` can finish the removal."""
+
+    if not is_staging_name(path.name):
+        doomed = staging_path(path.parent)
+        os.rename(path, doomed)
+        path = doomed
+    shutil.rmtree(path)
 
 
 def _retire_orphans(config: Config, observation: Observation) -> tuple[list[str], list[str]]:
     """Retire interrupted-publication leftovers under the exclusive lock:
-    staging directories and snapshot directories the (readable) registry does
-    not reference. Unexpected entries are never touched; every retirement is
+    the HAAI-owned staging and snapshot directories the registry does not
+    reference. Unexpected entries are never touched; every retirement is
     reported by the refresh output."""
 
     retired: list[str] = []
@@ -239,9 +285,13 @@ def _retire_orphans(config: Config, observation: Observation) -> tuple[list[str]
     for rel in targets:
         path = config.bundle_dir / rel
         try:
-            _retire_path(path)
+            require_safe_path(config, path)
+            if path.parent == config.published_dir:
+                path.rmdir()  # an empty skill directory
+            else:
+                _retire_path(path)
             retired.append(rel)
-        except OSError as exc:
+        except (OSError, StateError) as exc:
             errors.append(f"{rel}: {exc}")
     return retired, errors
 
@@ -251,11 +301,20 @@ def refresh(config: Config) -> RefreshReport:
     unpublishes or replaces an active snapshot."""
 
     with maintenance_lock(config, operation="refresh"):
+        require_safe_layout(config)
         observation = observe_unlocked(config)
         if observation.registry_error:
             raise StateError(f"cannot refresh: {observation.registry_error}")
+        if observation.unsafe_entries:
+            names = ", ".join(sorted(observation.unsafe_entries))
+            raise StateError(
+                f"cannot refresh: unsafe publication state of {names}; nothing was changed. "
+                f"Run 'haai-skills status', then inspect the registry and the published directory"
+            )
         registry = observation.registry or Registry()
         report = RefreshReport(registry_path=config.registry_path, catalogue_path=config.catalogue_path)
+        report.unexpected.extend(observation.unexpected_entries or [])
+        report.inconsistent.extend(sorted([*(observation.missing_snapshots or []), *(observation.corrupt_snapshots or {})]))
         seen: set[str] = set()
         for package in observation.scan.packages:
             seen.add(package.name)
@@ -281,7 +340,7 @@ def refresh(config: Config) -> RefreshReport:
                 # Metadata of a published skill describes its approved
                 # snapshot, never the editable source; this also reconciles
                 # registries that recorded draft metadata.
-                metadata = snapshot_metadata(config, entry)
+                metadata = (observation.published_metadata or {}).get(name)
                 if metadata is not None:
                     entry.metadata = _metadata_record(metadata)
             if name in seen:
@@ -304,19 +363,51 @@ def refresh(config: Config) -> RefreshReport:
 
 def _stage_copy(config: Config, source: Path, name: str) -> Path:
     skill_dir = config.published_dir / name
+    require_safe_path(config, skill_dir)
     skill_dir.mkdir(parents=True, exist_ok=True)
-    staged = skill_dir / f"{STAGING_PREFIX}{os.getpid()}-{secrets.token_hex(6)}"
-    if staged.exists():
+    staged = staging_path(skill_dir)
+    if os.path.lexists(staged):
         raise PublicationError(f"staging path already exists: {staged}")
     shutil.copytree(source, staged, symlinks=True)
     return staged
 
 
-def publish(config: Config, name: str) -> PublishReport:
-    """Validate, stage, validate the staged copy, activate and retire."""
+def _place_snapshot(config: Config, staged: Path, final: Path, active: SnapshotCheck | None) -> Path | None:
+    """Move the validated staged copy to its final location. An occupied
+    location is replaced only when it is this skill's own active snapshot
+    (corrupt, being explicitly republished) or a verified leftover of an
+    interrupted publication. Returns the displaced directory, which stays
+    recoverable until the registry has been written; on failure it is put
+    back."""
 
+    displaced: Path | None = None
+    if os.path.lexists(final):
+        require_safe_path(config, final)
+        if not (active is not None and active.path == final) and not is_owned_snapshot(config, final):
+            raise PublicationError(
+                f"cannot publish: {bundle_relative(config, final)} already exists and is not a verified "
+                f"snapshot; nothing was activated — inspect it manually"
+            )
+        displaced = staging_path(final.parent)
+        os.rename(final, displaced)
+    try:
+        os.rename(staged, final)
+    except BaseException:
+        if displaced is not None:
+            os.rename(displaced, final)
+        raise
+    return displaced
+
+
+def publish(config: Config, name: str) -> PublishReport:
+    """Validate, stage, validate the staged copy, activate and retire. This
+    is also the explicit recovery of a missing or corrupt active snapshot."""
+
+    require_name(name)
     with maintenance_lock(config, operation=f"publish {name}"):
+        require_safe_layout(config)
         registry = load_registry(config.registry_path)
+        active = _require_safe_entry(config, registry, name)
         if registry is None:
             registry = Registry()
         source = config.source_dir / name
@@ -331,6 +422,7 @@ def publish(config: Config, name: str) -> PublishReport:
             )
         previous = registry.get(name)
         previous_revision = previous.revision if previous is not None and previous.is_published else None
+        displaced: Path | None = None
         report = PublishReport(
             name=name,
             revision=None,
@@ -342,7 +434,8 @@ def publish(config: Config, name: str) -> PublishReport:
             previous is not None
             and previous.is_published
             and previous.checksum == source_report.checksum
-            and _snapshot_intact(config, previous)
+            and active is not None
+            and active.ok
         ):
             report.already_current = True
             entry = previous
@@ -359,10 +452,10 @@ def publish(config: Config, name: str) -> PublishReport:
                         f"({len(staged_report.errors)} error(s)); nothing was activated"
                     )
                 revision = staged_report.checksum
-                final = config.published_dir / name / revision
-                if final.exists():
-                    _retire_path(final)
-                os.rename(staged, final)
+                if not valid_revision(revision):
+                    raise PublicationError(f"cannot publish {name!r}: the staged copy has no content checksum")
+                final = snapshot_path(config, name, revision)
+                displaced = _place_snapshot(config, staged, final, active)
             except BaseException:
                 if staged.exists():
                     shutil.rmtree(staged, ignore_errors=True)
@@ -376,7 +469,7 @@ def publish(config: Config, name: str) -> PublishReport:
                 state=PUBLISHED,
                 revision=revision,
                 checksum=staged_report.checksum,
-                snapshot=Path(os.path.relpath(final, config.bundle_dir)).as_posix(),
+                snapshot=bundle_relative(config, final),
                 published_at=utc_now(),
                 validation=_validation_record(source_report),
                 metadata=_metadata_record(staged_report.metadata),
@@ -397,13 +490,19 @@ def publish(config: Config, name: str) -> PublishReport:
             write_catalogue(config, observe_unlocked(config))
         except OSError as exc:
             report.catalogue_error = str(exc)
-        if not report.already_current and previous_revision and previous_revision != report.revision:
-            old = config.published_dir / name / previous_revision
+        if displaced is not None:
+            try:
+                _retire_path(displaced)
+            except OSError as exc:
+                report.notes.append(f"replaced content could not be removed: {exc}; 'haai-skills refresh' retries")
+        if active is not None and previous_revision != report.revision:
+            old = active.path
             if old.exists():
                 try:
+                    require_safe_path(config, old)
                     _retire_path(old)
                     report.retired_previous = True
-                except OSError as exc:
+                except (OSError, StateError) as exc:
                     report.notes.append(
                         f"previous revision could not be retired: {exc}; 'haai-skills refresh' retries"
                     )
@@ -413,16 +512,18 @@ def publish(config: Config, name: str) -> PublishReport:
 def unpublish(config: Config, name: str) -> UnpublishReport:
     """Remove access first (registry deactivation), then retire the snapshot."""
 
+    require_name(name)
     with maintenance_lock(config, operation=f"unpublish {name}"):
+        require_safe_layout(config)
         registry = load_registry(config.registry_path)
+        active = _require_safe_entry(config, registry, name)
         entry = registry.get(name) if registry else None
         report = UnpublishReport(name=name, changed=False)
-        if entry is None or not entry.is_published:
+        if entry is None or active is None:
             report.notes.append(f"{name!r} is not published; nothing to do")
             return report
-        assert entry.snapshot is not None
-        old_snapshot = config.bundle_dir / entry.snapshot
-        old_rel = entry.snapshot
+        old_snapshot = active.path
+        old_rel = bundle_relative(config, old_snapshot)
         entry.state = UNPUBLISHED
         entry.revision = None
         entry.checksum = None
@@ -437,10 +538,15 @@ def unpublish(config: Config, name: str) -> UnpublishReport:
             report.catalogue_error = str(exc)
         try:
             if old_snapshot.exists():
+                require_safe_path(config, old_snapshot)
                 _retire_path(old_snapshot)
                 report.retired_snapshot = old_rel
-        except OSError as exc:
+        except (OSError, StateError) as exc:
             report.notes.append(f"snapshot {old_rel} could not be retired: {exc}; 'haai-skills refresh' retries")
+        try:
+            old_snapshot.parent.rmdir()  # only succeeds when nothing is left
+        except OSError:
+            pass
         return report
 
 
@@ -453,6 +559,8 @@ def status(config: Config) -> StatusReport:
     integrity_ok = not (
         observation.registry_error
         or observation.missing_snapshots
+        or observation.corrupt_snapshots
+        or observation.unsafe_entries
         or observation.orphan_staging
         or observation.orphan_snapshots
         or observation.unexpected_entries
