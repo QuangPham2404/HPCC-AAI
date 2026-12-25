@@ -1,0 +1,60 @@
+# TOOLS-03 — commit 8cccec4e590aecc3f01a66e4e6f9e1605815687d
+# PRACE: accumulated suites in a CPU job, bundles on the NFSv4 home; short login-pod probe
+job 3439
+--- login pod probe
+calculate_sum {'a': 2, 'b': 3} -> {'sum': 5}
+bash_echo {} -> {'echo': {}}
+native_echo {'a': 1, 'b': 2} -> {'native': {'a': 1, 'b': 2}}
+calculate_sum {'a': 'x'} -> invalid_input: a: 'x' is not of type 'number'
+sleeps {} -> timeout: the tool exceeded its time limit of 1 s and was stopped
+remaining executions: 0 | host kernel 5.14.0-741.37.1.el9_9.0.1.x86_64
+3439_0        COMPLETED      0:0   00:00:33 
+=== task 0 on <compute-node> — stamp 8cccec4e590aecc3f01a66e4e6f9e1605815687d ===
+<nfs-server>:/home nfs4 209612800 3148800 206464000   2% /home
+=== tools03 suite ===
+SUITE tools03: ran 25 of 25 tests, 0 failed class(es)
+=== tools02 suite ===
+SUITE tools02: ran 36 of 36 tests, 0 failed class(es)
+=== tools01 suite ===
+SUITE tools01: ran 42 of 42 tests, 0 failed class(es)
+=== environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 0 exit status: 0 ===
+manifest OK after testing
+scratch leftovers: 0
+
+# Local (WSL), isolated environment
+=== tools03 suite ===
+SUITE tools03: ran 25 of 25 tests, 0 failed class(es)
+=== tools02 suite ===
+SUITE tools02: ran 36 of 36 tests, 0 failed class(es)
+=== tools01 suite ===
+SUITE tools01: ran 42 of 42 tests, 0 failed class(es)
+=== environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
+
+# Tests
+test_cancel_before_launch (test_tools03.CancellationTests.test_cancel_before_launch) ... ok
+test_cancel_stops_the_tool_and_frees_capacity (test_tools03.CancellationTests.test_cancel_stops_the_tool_and_frees_capacity) ... ok
+test_shutdown_stops_running_calls_and_refuses_new_ones (test_tools03.CancellationTests.test_shutdown_stops_running_calls_and_refuses_new_ones) ... ok
+test_confirmation_is_refused_while_the_service_runs (test_tools03.CrashTests.test_confirmation_is_refused_while_the_service_runs) ... ok
+test_restarted_service_reopens_after_proven_idle (test_tools03.CrashTests.test_restarted_service_reopens_after_proven_idle) ... ok
+test_concurrency_busy_responsiveness_and_other_tools (test_tools03.GovernanceTests.test_concurrency_busy_responsiveness_and_other_tools) ... ok
+test_only_one_executor_per_bundle (test_tools03.GovernanceTests.test_only_one_executor_per_bundle) ... ok
+test_output_is_capped_while_streaming (test_tools03.GovernanceTests.test_output_is_capped_while_streaming) ... ok
+test_rate_limit_counts_accepted_calls_and_recovers (test_tools03.GovernanceTests.test_rate_limit_counts_accepted_calls_and_recovers) ... ok
+test_stubborn_descendants_are_ended (test_tools03.GovernanceTests.test_stubborn_descendants_are_ended) ... ok
+test_timeouts (test_tools03.GovernanceTests.test_timeouts) ... ok
+test_unread_large_input_and_early_exit (test_tools03.GovernanceTests.test_unread_large_input_and_early_exit) ... ok
+test_edited_source_does_not_change_the_running_tool (test_tools03.RefusalTests.test_edited_source_does_not_change_the_running_tool) ... ok
+test_nothing_is_launched_for_a_refused_call (test_tools03.RefusalTests.test_nothing_is_launched_for_a_refused_call) ... ok
+test_every_json_value_is_a_valid_result (test_tools03.RuntimeTests.test_every_json_value_is_a_valid_result) ... ok
+test_failures_are_explicit_and_sanitized (test_tools03.RuntimeTests.test_failures_are_explicit_and_sanitized) ... ok
+test_support_files_environment_and_working_directory (test_tools03.RuntimeTests.test_support_files_environment_and_working_directory) ... ok
+test_calls_racing_withdraw_and_republish (test_tools03.WithdrawalTests.test_calls_racing_withdraw_and_republish) ... ok
+test_cli_withdrawal_waits_for_a_real_call (test_tools03.WithdrawalTests.test_cli_withdrawal_waits_for_a_real_call) ... ok
+test_failed_release_is_retried (test_tools03.WithdrawalTests.test_failed_release_is_retried) ... ok
+test_unverified_cleanup_keeps_tool_slot_and_snapshot (test_tools03.WithdrawalTests.test_unverified_cleanup_keeps_tool_slot_and_snapshot) ... ok
+test_withdrawal_ends_with_the_enforced_timeout (test_tools03.WithdrawalTests.test_withdrawal_ends_with_the_enforced_timeout) ... ok

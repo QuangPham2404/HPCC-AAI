@@ -46,12 +46,36 @@
 
 ## 2. Progress Report
 
-- **Status:** Not started.
-- **Last updated:** 25 December 2026 (task prepared; not assigned).
-- **Implementation summary / files:** Pending.
-- **Verification and evidence:** Pending; include exact commands, counts, tested SHA, PRACE stamp/job IDs, failures/retests and cleanup.
-- **Remaining limitations / blockers:** Pending.
-- **Handover:** Pending.
-- **Project-lead acceptance:** Pending.
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 25 December 2026.
+- **Implementation summary:** `implementation/src/haai_tools/execution.py` (`Executor`), process cleanup in `process.py`, one-executor guard (`service.lock`) in `coordination.py`. Protocol, limits, error codes and cleanup guarantees: [implementation/README.md](../implementation/README.md#execution-and-governance).
+- **Main decisions:**
+  - Each call runs in a task owned by the executor, so a cancelled caller cannot interrupt cleanup.
+  - A call counts as finished only when no process of it exists and its output pipes are closed. Otherwise its slot, record and snapshot stay reserved and the tool is refused until a later check succeeds.
+  - Calls above the concurrency or rate limit are refused at once; there is no queue.
+  - Only one process per bundle may execute tools; a second is refused, including from another host.
+- **Files:** the modules above, `errors.py`, `implementation/README.md`, `testing/tools_common/` (`executor_host.py`; `run_suites.sh` now runs test classes in parallel and compares the number of executed tests with discovery), `testing/tools03/`, one added test in `testing/tools02/`. No packaging, RAG or Skills change.
+- **Verification:** tested commit `8cccec4e590aecc3f01a66e4e6f9e1605815687d` (pushed, GitHub SHA verified, stamp identical, manifest OK before and after).
 
-<!-- Agent: update this section, not Section 1, and PROGRESS.md after starting and at handover. -->
+| Check | Result |
+| --- | --- |
+| Local, isolated environment: `testing/tools03/run_tests.sh` | Tools-03 25/25, Tools-02 36/36, Tools-01 42/42, smoke and dependency check passed |
+| PRACE CPU job 3439 (`COMPLETED 0:0`), bundles on the NFSv4 home | Same counts, all passed; no scratch left |
+| Login-pod probe (`testing/tools03/probe.py`) | Python, Bash and compiled native tool returned results; bad input refused; timeout enforced |
+
+  Evidence: [testing/tools03/evidence/suites.txt](../testing/tools03/evidence/suites.txt).
+- **Failures and retests:**
+  - First local run: 3 errors from test schemas that violated the package contract; corrected.
+  - First PRACE run (`be7da19`, job 3438) passed, but inspection found an empty scratch directory left after a simulated service crash when the cleaning process had another `TMPDIR`. Fixed by recording the location (only the exact per-execution name is ever deleted), tests added, everything rerun; the table shows the rerun.
+
+| Criterion | Status | Evidence (classes in `test_tools03.py`) |
+| --- | --- | --- |
+| T03-1 (AC6) | PASS | `RuntimeTests`, `RefusalTests`, probe |
+| T03-2 (AC7) | PASS | `GovernanceTests`, `CancellationTests` |
+| T03-3 (AC5) | PASS | `WithdrawalTests`, `CrashTests` |
+| T03-4 (AC10, AC11 partial) | PASS | table above |
+
+- **Remaining limitations / blockers:** none blocking. No CPU or memory quota and no sandbox. A process that leaves its session, clears its environment *and* closes its pipes cannot be detected.
+- **Cleanup:** task-owned PRACE tree and jobs removed.
+- **Handover:** TOOLS-04 may start.
+- **Project-lead acceptance:** Pending.
