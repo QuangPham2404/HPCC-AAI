@@ -1,0 +1,118 @@
+"""Identity and lifetime of tool processes, from ``/proc`` only.
+
+Every tool process is started in its own session with a marker variable naming
+its execution. Descendants inherit both, so they are found after the direct
+child has exited, after a descendant changed its session, and after the
+service itself died. A process that deliberately leaves the session *and*
+clears its environment escapes this; reviewed tools must not do that.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import socket
+from dataclasses import asdict, dataclass
+from functools import lru_cache
+
+MARKER = "HAAI_TOOLS_EXECUTION"
+
+
+@dataclass(frozen=True)
+class HostIdentity:
+    """Where process identifiers are meaningful: one boot of one kernel and
+    one PID namespace. The host name is informative only."""
+
+    hostname: str
+    boot_id: str
+    pid_namespace: str
+
+    def to_dict(self) -> dict[str, str]:
+        return asdict(self)
+
+    def verifiable_from(self, other: "HostIdentity") -> bool:
+        return (self.boot_id, self.pid_namespace) == (other.boot_id, other.pid_namespace)
+
+
+@lru_cache(maxsize=1)
+def current_host() -> HostIdentity:
+    with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as handle:
+        boot_id = handle.read().strip()
+    return HostIdentity(socket.gethostname(), boot_id, os.readlink("/proc/self/ns/pid"))
+
+
+def _stat(pid: int) -> tuple[int, int] | None:
+    """(session, start time) of a live process; None when gone or a zombie."""
+
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            fields = handle.read().rpartition(b")")[2].split()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    if fields[0] in (b"Z", b"X"):
+        return None
+    return int(fields[3]), int(fields[19])
+
+
+def start_time(pid: int) -> int | None:
+    """Kernel start time of a live process, which makes a PID unique within
+    one boot; None when it is gone or a zombie."""
+
+    found = _stat(pid)
+    return found[1] if found else None
+
+
+def is_alive(pid: int, started: int) -> bool:
+    return start_time(pid) == started
+
+
+def _belongs(pid: int, marker: bytes, session: int | None) -> bool:
+    found = _stat(pid)
+    if found is None:
+        return False
+    if session is not None and found[0] == session:
+        return True
+    try:
+        with open(f"/proc/{pid}/environ", "rb") as handle:
+            return marker in b"\0" + handle.read()
+    except OSError:
+        return False
+
+
+def tool_processes(execution_id: str, session: tuple[int, int] | None = None) -> list[int]:
+    """Live processes of one execution. ``session`` is the (pid, start time)
+    of the direct child; it is ignored once its PID was reused."""
+
+    leader = None
+    if session is not None:
+        leader = session[0] if start_time(session[0]) in (None, session[1]) else None
+    marker = f"\0{MARKER}={execution_id}\0".encode()
+    own = os.getpid()
+    return [
+        int(entry)
+        for entry in os.listdir("/proc")
+        if entry.isdigit() and int(entry) != own and _belongs(int(entry), marker, leader)
+    ]
+
+
+def signal_processes(execution_id: str, session: tuple[int, int] | None, signum: int = signal.SIGKILL) -> int:
+    """Signal every live process of one execution; returns how many. The
+    membership is checked again through a pidfd, so a reused PID is never hit."""
+
+    marker = f"\0{MARKER}={execution_id}\0".encode()
+    count = 0
+    for pid in tool_processes(execution_id, session):
+        try:
+            handle = os.pidfd_open(pid)
+        except OSError:
+            continue
+        try:
+            leader = session[0] if session and start_time(session[0]) in (None, session[1]) else None
+            if _belongs(pid, marker, leader):
+                signal.pidfd_send_signal(handle, signum)
+                count += 1
+        except OSError:
+            pass
+        finally:
+            os.close(handle)
+    return count

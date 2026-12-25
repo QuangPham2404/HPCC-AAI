@@ -8,6 +8,7 @@ thereby conceals) a symlink; the same check is repeated at every use.
 from __future__ import annotations
 
 import os
+import secrets
 import stat
 from pathlib import Path
 from typing import Any
@@ -111,3 +112,20 @@ def path_problem(root: Path, path: Path, *, file: bool = False) -> str | None:
         elif not stat.S_ISDIR(mode):
             return f"{label} is not a directory"
     return None
+
+
+def atomic_write(path: Path, data: bytes) -> None:
+    """Replace ``path`` atomically with fully flushed content; readers see the
+    complete old or the complete new file. The caller has checked the path."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp-{secrets.token_hex(8)}")
+    try:
+        with open(temporary, "xb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise

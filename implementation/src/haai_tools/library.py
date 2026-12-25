@@ -11,6 +11,8 @@ from pathlib import Path
 from .config import Config, load_config
 from .errors import InvalidRequestError, LibraryError
 from .manifest import MAX_NAME_CHARS, valid_package_name
+from .maintenance import MaintenanceReport, publish, refresh, unpublish
+from .observation import Observation, PublishedTool, discover, observe
 from .package import LibraryReport, PackageReport, validate_library, validate_package
 
 
@@ -45,3 +47,22 @@ class Library:
         if problem:
             raise LibraryError(f"unsafe source library: {problem}")
         return validate_package(self.config.source_dir / name, self.config)
+
+    def refresh(self) -> MaintenanceReport:
+        return refresh(self.config)
+
+    def publish(self, name: str) -> MaintenanceReport:
+        return publish(self.config, require_package_name(name))
+
+    def unpublish(self, name: str, *, assume_idle_host: str | None = None) -> MaintenanceReport:
+        return unpublish(self.config, require_package_name(name), assume_idle_host=assume_idle_host)
+
+    def status(self) -> Observation:
+        """Observe the library (read-only)."""
+
+        return observe(self.config)
+
+    def discover(self) -> tuple[list[PublishedTool], dict[str, str]]:
+        """Callable tools from verified snapshots, and why others are not."""
+
+        return discover(self.config)

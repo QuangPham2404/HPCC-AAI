@@ -474,6 +474,25 @@ timeout_seconds: 5           # optional; at most execution.max_timeout_seconds
 | `limits.max_packages` / `max_package_files` / `max_package_bytes` | 100 / 200 / 8 MiB | up to 1000 / 5000 / 256 MiB |
 | `limits.lock_wait_seconds` / `drain_wait_seconds` | 10 / 30 | up to 120 / 900 |
 
+### Publication, withdrawal and recovery
+
+| Command | Effect |
+| --- | --- |
+| `haai-tools validate --bundle DIR [NAME]` | Check packages; changes nothing |
+| `haai-tools refresh --bundle DIR` | Record validation evidence, regenerate `CATALOG.md`, remove provable leftovers; never publishes or withdraws |
+| `haai-tools publish --bundle DIR NAME` | Validate, copy, re-validate the copy, activate `published/<NAME>/<revision>/`. Refused while another revision is active |
+| `haai-tools unpublish --bundle DIR NAME` | Close the tool, wait for running calls, withdraw, then delete the snapshot; the source is kept |
+| `haai-tools status --bundle DIR [--json]` | Read-only report; exit 1 when attention is required |
+
+- **Updating a tool:** `unpublish` → edit → `validate` → `publish`. Editing the source alone never changes the approved tool.
+- **Integrity:** every use re-hashes the snapshot. A changed (`corrupt`) or `missing` snapshot is not served; `unpublish`, then `publish` the reviewed source. `unsafe` state (forged pointer, symlinked location) is refused by every command until inspected manually. Nothing is repaired automatically and there is no fallback to the source.
+- **Interrupted or timed-out withdrawal:** the tool stays `withdrawing`: closed, snapshot kept. Run the same `unpublish` again.
+- **Lost or damaged state:** restore `registry.json` from a backup. If `.haai-tools/executions.json` is unreadable, stop the service, verify that no tool process runs, then move the file aside.
+
+**Admission and lifetime** (`coordination.py`). A call is admitted by recording it in `.haai-tools/executions.json` under a short exclusive `flock`; a withdrawal closes the tool under the same lock. Every call therefore either precedes the closed gate and is waited for, or is refused. No lock is held while a call runs or drains. A record is dropped only after the owner's own cleanup, or when the owner is provably dead and none of its processes exist. That proof needs the owner's host, boot and PID namespace; elsewhere the record is `unknown` and the tool stays closed. If that host no longer exists (for example a recreated login pod), verify that nothing runs and use `unpublish --assume-idle HOST`. It never affects executions that can be checked from the current host.
+
+Locks are released by the kernel with their holder: never delete `.haai-tools/`. Coordination is cooperative between HAAI processes and is not a sandbox against other processes changing files at the same moment.
+
 ### Tests
 
-`bash testing/tools01/run_tests.sh` runs the TOOLS-01 suite with the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks.
+`bash testing/tools02/run_tests.sh` runs the accumulated Tools suites concurrently, then the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks; `testing/tools02/prace-crosshost.sh` checks coordination between two hosts on NFS.

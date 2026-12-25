@@ -38,6 +38,19 @@ def _build_parser() -> argparse.ArgumentParser:
     validate = add("validate", _handle_validate, "check one or all editable packages (read-only; never executes them)")
     validate.add_argument("name", nargs="?", metavar="NAME", help="package directory name (default: all packages)")
     validate.add_argument("--json", action="store_true", help="print the structured report as JSON")
+
+    add("refresh", _handle_refresh, "reconcile registry and catalogue with the source packages (never publishes)")
+    publish = add("publish", _handle_publish, "validate one package and activate an independent verified copy")
+    publish.add_argument("name", metavar="NAME", help="package directory name")
+    unpublish = add("unpublish", _handle_unpublish, "stop new calls, wait for running ones and withdraw one tool (keeps the source)")
+    unpublish.add_argument("name", metavar="NAME", help="package directory name")
+    unpublish.add_argument(
+        "--assume-idle",
+        metavar="HOST",
+        help="recovery only: you verified that no execution started by HOST still runs, and HOST cannot run this command",
+    )
+    status = add("status", _handle_status, "report publication, integrity and coordination state (read-only)")
+    status.add_argument("--json", action="store_true", help="print the structured report as JSON")
     return parser
 
 
@@ -74,6 +87,77 @@ def _handle_validate(args) -> int:
     for package in packages:
         _print_package(package)
     return 0 if valid else 1
+
+
+def _finish(report, headline: str) -> int:
+    print(headline)
+    if report.revision:
+        print(f"  revision : {report.revision}")
+    for key, values in report.details.items():
+        print(f"  {key}: {', '.join(values)}")
+    for note in report.notes:
+        print(f"  note     : {note}")
+    for problem in report.problems:
+        print(f"  PROBLEM  : {problem}", file=sys.stderr)
+    return 1 if report.problems else 0
+
+
+def _handle_refresh(args) -> int:
+    from .library import Library
+
+    library = Library(args.bundle)
+    report = library.refresh()
+    return _finish(report, f"refreshed {library.config.registry_path} and {library.config.catalogue_path}")
+
+
+def _handle_publish(args) -> int:
+    from .library import Library
+
+    report = Library(args.bundle).publish(args.name)
+    return _finish(report, f"{'published' if report.changed else 'unchanged:'} {args.name}")
+
+
+def _handle_unpublish(args) -> int:
+    from .library import Library
+
+    try:
+        report = Library(args.bundle).unpublish(args.name, assume_idle_host=args.assume_idle)
+    except KeyboardInterrupt:
+        print(f"interrupted; check 'haai-tools status' and run the command again to complete a started withdrawal of {args.name}",
+              file=sys.stderr)
+        return 1
+    return _finish(report, f"{'withdrew' if report.changed else 'unchanged:'} {args.name} (source kept)")
+
+
+def _handle_status(args) -> int:
+    from .catalogue import describe_problems
+    from .library import Library
+
+    library = Library(args.bundle)
+    config, view = library.config, library.status()
+    if args.json:
+        print(json.dumps(view.to_dict(), indent=2))
+        return 0 if view.healthy else 1
+    print(f"library {config.name} ({config.bundle_dir})")
+    print(f"  config     : {config.config_path or 'defaults (no config.yaml)'}")
+    updated = view.registry.updated_at if view.registry else None
+    print(f"  registry   : {'INVALID' if view.registry_error else f'updated {updated}' if updated else 'none yet; run refresh'}")
+    print("  " + "\n  ".join(f"{key.replace('_', ' '):<22}: {value}" for key, value in view.counts().items()))
+    for name in view.names():
+        entry = view.entry(name)
+        package = view.scan.by_name(name)
+        state = entry.state if entry else "unpublished"
+        extra = [f"revision {str(entry.revision)[:12]}"] if entry and entry.is_active else []
+        source = view.source_state(name) or (None if package is None or package.valid else "invalid")
+        extra += [f"source {source}"] if source else []
+        extra += [f"since {entry.withdrawing_since}; rerun unpublish if no command is waiting"] if state == "withdrawing" else []
+        print(f"  {state:<11} {name}{'  (' + '; '.join(extra) + ')' if extra else ''}")
+    for record, state in view.executions:
+        print(f"  execution   {record.tool} on {record.host.hostname}: {state}")
+    for line in describe_problems(view):
+        print(f"  PROBLEM  {line}")
+    print(f"  result     : {'ok' if view.healthy else 'ATTENTION REQUIRED — see above'}")
+    return 0 if view.healthy else 1
 
 
 def main(argv: list[str] | None = None) -> int:
