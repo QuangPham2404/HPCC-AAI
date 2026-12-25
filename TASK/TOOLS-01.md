@@ -46,12 +46,35 @@
 
 ## 2. Progress Report
 
-- **Status:** Not started.
-- **Last updated:** 25 December 2026 (task prepared; not assigned).
-- **Implementation summary / files:** Pending.
-- **Verification and evidence:** Pending; include exact commands, counts, tested SHA, PRACE stamp/job IDs, failures/retests and cleanup.
-- **Remaining limitations / blockers:** Pending.
-- **Handover:** Pending.
-- **Project-lead acceptance:** Pending.
+- **Status:** Complete (agent-verified); project-lead acceptance pending.
+- **Last updated:** 25 December 2026.
+- **Implementation summary:** independent `haai_tools` package: bundle configuration (`config.py`), safe YAML/file/path primitives (`files.py`), `tool.yaml` contract (`manifest.py`), closed input-schema subset (`schema.py`), non-executing validation and content identity (`package.py`), library facade and `haai-tools validate`. The contract and configuration are documented in [implementation/README.md](../implementation/README.md#haai-tools--software-tools-library-package-poc-1).
+- **Decisions within the approved design:**
+  - Directory `calculate-sum` maps one-to-one to MCP name `calculate_sum`; a package claiming another package's name is invalid, its rightful owner stays valid with a warning.
+  - The path policy is stricter than in Skills: symlinks inside the bundle are refused for the source library and `config.yaml` too. Only loopback hosts are accepted, because the service will execute code without authentication.
+  - Schemas are evaluated by `jsonschema`, already locked as a requirement of the pinned MCP SDK. It is not declared as a direct dependency, so `uv.lock` stays byte-identical.
+- **Files:** `implementation/src/haai_tools/`, `implementation/pyproject.toml` (entry point and package path only), `implementation/README.md`, `testing/tools_common/`, `testing/tools01/`.
+- **Existing test changed:** `testing/skills04/test_skills04.py` compared the shipped package list with exactly two entries; it now expects the third, additive one. RAG and Skills sources are unchanged.
+- **Verification:** tested commit `cc330e76bf6c79a4c2cd2c3976d450bae56a780f` (pushed, GitHub SHA verified, `git archive` sync, stamp identical, manifest OK before and after testing).
 
-<!-- Agent: update this section, not Section 1, and PROGRESS.md after starting and at handover. -->
+| Check | Before packaging (`e8a51cb`) | After packaging (`cc330e7`) |
+| --- | --- | --- |
+| Local fresh clone, own locked environment | RAG 298/298, Skills 182/182 | RAG 298/298, Skills 182/182, Tools-01 42/42 |
+| PRACE CPU jobs, own locked environment | Job 3407: RAG 298/298, Skills 182/182 | Job 3413: RAG 298/298, Skills 182/182, Tools-01 42/42 (bundles on the NFSv4 home) |
+| Smoke, `uv pip check`, entry points | Passed | Passed; all three entry points |
+| `uv.lock` SHA-256 | `f9ed7f54…` | Identical |
+
+  Commands: `testing/tools01/run_tests.sh`; `sbatch --array=0-6 testing/tools_common/prace-suites.sh tools01`. Evidence: [testing/tools01/evidence/](../testing/tools01/evidence/).
+- **Failures and retests:** the first local run had 4 failing cases, all from the new test fixture helper (it could not override `name`); fixed and rerun. No regression failed.
+
+| Criterion | Status | Evidence (classes in `test_tools01.py`) |
+| --- | --- | --- |
+| T01-1 | PASS | `ConfigTests`, `DiscoveryTests`, `PackagingTests` |
+| T01-2 | PASS | `ManifestTests`, `SchemaTests`, `PackageSafetyTests`, `CliTests` |
+| T01-3 | PASS | `IdentityTests`, `PackageSafetyTests` |
+| T01-4 | PASS | Table above, evidence directory |
+
+- **Remaining limitations / blockers:** none blocking. Validation proves structure, not semantic safety or available dependencies. Checks and use are separate steps, so this is no sandbox against a process swapping files concurrently.
+- **Cleanup:** the PRACE baseline and post-change trees were removed after evidence collection.
+- **Handover:** TOOLS-02 may start.
+- **Project-lead acceptance:** Pending.
