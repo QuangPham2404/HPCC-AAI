@@ -1,0 +1,74 @@
+# PRACE CPU job 3446, tasks 1-6: Skills and RAG chains, commit 5f76786240bc17cfac231dc318a524318eae781c
+# Task 0 failed one test (link check: the synchronized tree was incomplete); see job 3461 for its rerun.
+3446_0           FAILED      1:0   00:01:08 
+3446_1        COMPLETED      0:0   00:02:13 
+3446_2        COMPLETED      0:0   00:02:24 
+3446_3        COMPLETED      0:0   00:05:49 
+3446_4        COMPLETED      0:0   00:01:59 
+3446_5        COMPLETED      0:0   00:07:17 
+3446_6        COMPLETED      0:0   00:05:41 
+== task 1
+=== task 1 on <compute-node> — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+=== reproduction scripts (F1–F3, follow-up G1–G3) ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+not reproduced  G1 publication writes into an unrelated directory
+not reproduced  G2 publication overwrites an unrelated file
+not reproduced  G3 redirected registry is followed or reported healthy
+=== SKILLS-04-FIX regression suite ===
+Ran 50 tests in 58.084s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 21.161s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 18.729s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 21.855s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 2.563s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 1 exit status: 0 ===
+== task 2
+=== task 2 on <compute-node> — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+=== rag02 suite ===
+Ran 38 tests in 136.635s
+OK
+=== task 2 exit status: 0 ===
+== task 3
+=== task 3 on <compute-node> — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+=== rag03 suite ===
+Ran 37 tests in 341.582s
+OK
+=== task 3 exit status: 0 ===
+== task 4
+=== task 4 on <compute-node> — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+=== rag04 suite ===
+Ran 21 tests in 111.115s
+OK
+=== task 4 exit status: 0 ===
+== task 5
+=== task 5 on <compute-node> — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+=== rag05 suite ===
+Ran 91 tests in 429.257s
+OK
+=== task 5 exit status: 0 ===
+== task 6
+=== task 6 on <compute-node> — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+=== rag06 suite ===
+Ran 111 tests in 333.431s
+OK (skipped=1)
+=== task 6 exit status: 0 ===
+manifest OK after testing
+
+# rag06 skipped=1 is PackagingTests.test_assets_packaged_in_wheel, the only test that can skip itself (uv build failed at that moment;
+# the message was not kept). Rerun on commit 1155c9b278f8d51af56b8f38b91fe9b9e425200a: passed on the login pod and in 3 of 3 compute-node runs (srun, incl. jobs 3463 and 3464).

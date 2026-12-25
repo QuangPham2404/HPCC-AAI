@@ -1,0 +1,25 @@
+# PRACE CPU job 3461: accumulated Tools suites, final commit
+commit 1155c9b278f8d51af56b8f38b91fe9b9e425200a on GitHub main (tip 1155c9b278f8d51af56b8f38b91fe9b9e425200a)
+stamp 1155c9b278f8d51af56b8f38b91fe9b9e425200a
+manifest OK 320 files
+job 3461
+3461_0        COMPLETED      0:0   00:01:12 
+=== task 0 on <compute-node> — stamp 1155c9b278f8d51af56b8f38b91fe9b9e425200a ===
+<nfs-server>:/home nfs4 209612800 3149824 206462976   2% /home
+=== tools05 suite ===
+SUITE tools05: ran 7 of 7 tests, 0 failed class(es)
+=== tools04 suite ===
+SUITE tools04: ran 13 of 13 tests, 0 failed class(es)
+=== tools03 suite ===
+SUITE tools03: ran 25 of 25 tests, 0 failed class(es)
+=== tools02 suite ===
+SUITE tools02: ran 37 of 37 tests, 0 failed class(es)
+=== tools01 suite ===
+SUITE tools01: ran 42 of 42 tests, 0 failed class(es)
+=== environment smoke / dependency consistency ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 0 exit status: 0 ===
+manifest OK after testing
+scratch leftovers: 0
+service processes: 0

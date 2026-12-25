@@ -46,12 +46,64 @@
 
 ## 2. Progress Report
 
-- **Status:** Not started.
-- **Last updated:** 25 December 2026 (task prepared; not assigned).
-- **Implementation summary / files:** Pending.
-- **Verification and evidence:** Pending; include exact commands, counts, tested SHA, PRACE stamp/job IDs, failures/retests and cleanup.
-- **Remaining limitations / blockers:** Pending.
-- **Handover:** Pending.
-- **Project-lead acceptance:** Pending.
+- **Status:** Complete (agent-verified); project-lead acceptance pending. No later workstream was started.
+- **Last updated:** 25 December 2026.
+- **Outcome:** the Software Tools Library PoC 1 is implemented: `haai_tools` package, six-command `haai-tools` CLI, governed execution and native MCP service. All TOOLS-DESIGN §10 criteria have passing evidence (matrix below).
+- **Work in this task:**
+  - `docs/TOOLS-ADMIN-GUIDE.md`, `docs/TOOLS-RESEARCHER-GUIDE.md`, index entries in `README.md`, pointer in `implementation/README.md`.
+  - `testing/tools05/`: packaging and independence tests, the two-bundle administrator scenario, handbook-versus-implementation tests, `prace-crosshost-real.sh`.
+  - Two recovery improvements in `coordination.py` found by self-review: one command now both stops an expired orphan and clears its record; a child that was still starting when its service was killed is no longer missed. Tests added in `testing/tools02/`.
+- **Tested commits:** implementation `5f76786240bc17cfac231dc318a524318eae781c`; final documentation `1155c9b278f8d51af56b8f38b91fe9b9e425200a` (one sentence in the Administrator Guide; no code difference). Both pushed and verified on GitHub; PRACE stamps identical, manifests OK before and after testing.
 
-<!-- Agent: update this section, not Section 1, and PROGRESS.md after starting and at handover. -->
+| Check | Commit | Result |
+| --- | --- | --- |
+| Local fresh clone with its own locked environment | `5f76786` | Tools 124/124 (01: 42, 02: 37, 03: 25, 04: 13, 05: 7), RAG 298/298, Skills 182/182, smoke and dependency check passed |
+| PRACE CPU job 3446, tasks 1–6 (all `COMPLETED 0:0`) | `5f76786` | Skills 182/182; RAG 297 passed, 1 skipped of 298 (skipped test rerun and passed, see below) |
+| PRACE CPU job 3461 (`COMPLETED 0:0`), bundles on NFSv4 | `1155c9b` | Tools 124/124, smoke and dependency check passed |
+| Cross-host, simulated calls: `testing/tools02/prace-crosshost.sh` | `5f76786` | 0 failures; race: 351 calls admitted, 49 refused, no lost snapshot over 8 withdraw/publish cycles |
+| Cross-host, real tool: `testing/tools05/prace-crosshost-real.sh` | `5f76786` | 0 failures: tool on the compute node, second executor refused and withdrawal drained from the login pod |
+| SSH-forwarded SDK demo: `testing/tools04/ssh_demo.py` | `5f76786` | 16/16, both login-pod services stopped cleanly |
+| Foundation | `5f76786` | `uv.lock` identical (`f9ed7f54…`), no change in `haai_rag` or `haai_skills` sources since the baseline `e8a51cb`, all three entry points work |
+
+  Evidence: [testing/tools05/evidence/](../testing/tools05/evidence/).
+
+**Acceptance criteria (TOOLS-DESIGN §10)** — test classes by suite; all Tools tests passed locally and on PRACE.
+
+| ID | Evidence |
+| --- | --- |
+| AC1 | Tools-01 configuration and discovery tests; `AdministratorScenarioTests` (different layouts, empty start, manual add/remove) |
+| AC2 | Tools-01 validation tests; Tools-02 `test_publication_and_maintenance_never_execute_packages` |
+| AC3 | Tools-02 `CatalogueTests`, `LifecycleTests`; Tools-04 `DiscoveryTests` |
+| AC4 | Tools-02 `IntegrityTests`, `FailureInjectionTests`, `LifecycleTests` |
+| AC5 | Tools-02 `AdmissionTests`; Tools-03 `WithdrawalTests`, `CrashTests`; Tools-04 `MaintenanceTests`; both cross-host scripts |
+| AC6 | Tools-03 `RuntimeTests`, `RefusalTests`; Tools-04 `CallTests` |
+| AC7 | Tools-03 `GovernanceTests`, `CancellationTests`; Tools-04 `LifecycleTests` |
+| AC8 | Tools-04 `DiscoveryTests`, `CallTests`; SSH demo |
+| AC9 | Tools-02 `CliTests`; Tools-04 `LifecycleTests`; `AdministratorScenarioTests` (also checks that no call history is kept) |
+| AC10 | `AdministratorScenarioTests`, SSH demo (two services), both cross-host scripts, PRACE jobs |
+| AC11 | `FoundationTests`, complete RAG and Skills chains locally and on PRACE |
+
+| Criterion | Status |
+| --- | --- |
+| T05-1 (AC1–AC5, AC9) | PASS |
+| T05-2 (AC6–AC8) | PASS |
+| T05-3 (AC10) | PASS |
+| T05-4 (AC11) | PASS |
+| T05-5 (traceability, documentation) | PASS; lead acceptance pending |
+
+- **Automated versus manual:** everything above is scripted. Not done: use from OpenCode, Codex or Claude Code, LLM tool selection, and the hands-on checklist in the Administrator Guide §8.
+- **Failures and retests:** PRACE job 3446 task 0 failed one test: the handbook link check, because the synchronized tree contained only part of the repository. The complete commit is now synchronized; the Tools task was rerun in full (job 3461). No test was changed.
+  - In the same job, RAG-06 `test_assets_packaged_in_wheel` skipped itself, which it does when `uv build` fails. The message was not kept, so the cause is unknown. The test passed locally in the fresh clone and, on rerun at `1155c9b`, on the login pod and in 3 of 3 compute-node runs.
+- **Changes to earlier verified files:** only `testing/skills04/test_skills04.py` (TOOLS-01), whose packaging check now expects the third package.
+
+- **Remaining limitations:**
+  - Tools run with the service account's permissions. There is no authentication beyond loopback and SSH, no sandbox and no CPU or memory quota.
+  - Coordination is cooperative between HAAI processes. It does not protect against another process changing files at the same moment.
+  - A process that leaves its session, clears its environment and closes its pipes cannot be detected.
+  - After a service crash on a host that no longer exists, an administrator must confirm that nothing runs (`unpublish --assume-idle HOST`).
+  - Two bundles on one cluster show configuration isolation, not portability to another cluster.
+  - There is no record of past tool calls, by design. This PoC does not authorize production use.
+- **Decisions for the lead to review:** the `--assume-idle` option; a corrupt or changed published tool must be withdrawn before it is republished (unlike Skills); results are returned as `{tool, revision, result}`; `serve` has no host or port options.
+- **Cleanup:** task-owned PRACE trees, services and jobs removed.
+- **Handover:** start with the [Tools Administrator Guide](../docs/TOOLS-ADMIN-GUIDE.md) §8.
+- **Project-lead acceptance:** Pending.

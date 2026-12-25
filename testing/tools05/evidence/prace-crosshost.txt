@@ -1,0 +1,43 @@
+=== real tool across hosts 2026-12-25T09:40:31Z — login pod <login-pod> — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+PASS  published on the login pod
+PASS  the tool runs on the compute node
+       service    : elsewhere — running on host <compute-node>; its loopback endpoint cannot be checked from here
+       execution   host-pause on <compute-node>: unknown
+PASS  status names the other host instead of guessing
+PASS  a second executor on the login pod is refused
+PASS  closed, waiting, snapshot kept
+PASS  withdrawal completed: withdrew host-pause (source kept)
+PASS  snapshot retired
+PASS  the remote call returned its result: {"value": "<compute-node>", "revision": 
+PASS  final status healthy
+=== result: 0 failure(s) ===
+=== cross-host admission/withdrawal 2026-12-25T09:40:42Z — login pod <login-pod>, nfs4 — stamp 5f76786240bc17cfac231dc318a524318eae781c ===
+PASS  two tools published on the login pod
+--- 1. call held on the compute node, withdrawal on the login pod ---
+PASS  admitted: ADMITTED on <compute-node>
+      login pod sees: unknown on <compute-node>
+PASS  gate closed, withdrawal waits for the remote call
+PASS  new call refused on the login pod
+PASS  new call refused on the compute node
+PASS  other tool available on the compute node
+PASS  snapshot intact until the remote call finished
+PASS  withdrawal completed after the release: withdrew calculate-sum (source kept)
+PASS  snapshot retired
+--- 2. call held on the login pod, withdrawal on the compute node ---
+PASS  republished
+PASS  admitted on the login pod
+PASS  gate closed by the compute node, withdrawal waits
+PASS  new call refused on the login pod
+PASS  snapshot kept while the call is held
+PASS  snapshot intact until release
+PASS  remote withdrawal completed
+--- 3. crashed owner on the compute node: unknown here, provable there ---
+PASS  crashed owner is proven idle on its own node
+PASS  the same execution is unknown on the login pod
+PASS  withdrawal stays closed and keeps the snapshot
+PASS  the same command on the owner's node completes it
+--- 4. race: calls on the compute node, 8 withdraw/publish cycles on the login pod ---
+      CHURN admitted=351 refused=49 damaged=0; 8 cycles
+PASS  no admitted call ever lost its snapshot
+PASS  final status healthy
+=== result: 0 failure(s) ===

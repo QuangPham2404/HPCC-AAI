@@ -1,0 +1,29 @@
+=== login pod services through SSH forwarding 2026-12-25T09:40:31Z ===
+stamp 5f76786240bc17cfac231dc318a524318eae781c
+       haai-tools serve: haai-tools:demo-b ready
+         bundle    : ~/haai-tools-test/t05/demo/demo-b
+         endpoint  : http://127.0.0.1:18413/mcp  (Streamable HTTP, loopback only)
+         tools     : calculate_sum
+         limits    : 2 concurrent, 30 calls/min, 10 s maximum per call
+       haai-tools serve: haai-tools:demo-a ready
+         bundle    : ~/haai-tools-test/t05/demo/demo-a
+         endpoint  : http://127.0.0.1:18412/mcp  (Streamable HTTP, loopback only)
+         tools     : calculate_sum, pause
+         limits    : 2 concurrent, 30 calls/min, 10 s maximum per call
+PASS  native list shows exactly the published tools
+PASS  two independent instances answer: [{'sum': 42}, {'total': 42}]
+PASS  invalid arguments are refused
+PASS  an unpublished tool is unavailable
+PASS  a tool published live is listed
+PASS  and runs a compiled binary: {'native': {'a': 1, 'b': 2}}
+PASS  withdrawal during a call: the call completed
+PASS  and the CLI reported: withdrew pause (source kept)
+PASS  the withdrawn name is refused and no longer listed
+PASS  republished without a restart
+PASS  the other instance is unchanged
+PASS  status verifies the service: service    : running — verified at http://127.0.0.1:18412/mcp (PID 142073)
+PASS  a second service is refused
+PASS  demo-a stopped cleanly
+PASS  demo-b stopped cleanly
+PASS  status after the stop: service    : stopped — not running; nothing answers at http://127.0.0.1:18412/mcp
+=== result: 0 failure(s) ===

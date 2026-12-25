@@ -1,0 +1,64 @@
+# Local fresh clone (WSL), commit 5f76786240bc17cfac231dc318a524318eae781c, own locked environment
+uv.lock sha256 f9ed7f54370df0abcc9506fdd9b994916d6ad8bcdf603f701bdbd165e4a8a540
+changed lines in haai_rag, haai_skills, uv.lock since e8a51cb: 0
+== rag02
+Ran 38 tests in 89.085s
+OK
+exit 0
+== rag03
+Ran 37 tests in 103.842s
+OK
+exit 0
+== rag04
+Ran 21 tests in 35.296s
+OK
+exit 0
+== rag05
+Ran 91 tests in 147.199s
+OK
+exit 0
+== rag06
+Ran 111 tests in 107.486s
+OK
+exit 0
+== skills
+=== reproduction scripts (F1–F3, follow-up G1–G3) ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+not reproduced  G1 publication writes into an unrelated directory
+not reproduced  G2 publication overwrites an unrelated file
+not reproduced  G3 redirected registry is followed or reported healthy
+=== SKILLS-04-FIX regression suite ===
+Ran 50 tests in 47.292s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 9.663s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 15.647s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 18.933s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 1.019s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+exit 0
+== smoke
+ALL CHECKS PASSED
+All installed packages are compatible
+exit 0
+SUITE tools05: ran 7 of 7 tests, 0 failed class(es)
+SUITE tools04: ran 13 of 13 tests, 0 failed class(es)
+SUITE tools03: ran 25 of 25 tests, 0 failed class(es)
+SUITE tools02: ran 37 of 37 tests, 0 failed class(es)
+SUITE tools01: ran 42 of 42 tests, 0 failed class(es)
+ALL CHECKS PASSED
+All installed packages are compatible
