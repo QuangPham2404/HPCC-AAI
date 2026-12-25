@@ -1,0 +1,123 @@
+# TOOLS-01 baseline before packaging — commit e8a51cb483bee03ab19640af456b415ca0b04ae2
+# Local: isolated clone with its own locked environment; suites run concurrently
+== rag02
+Ran 38 tests in 105.415s
+OK
+exit 0
+== rag03
+Ran 37 tests in 126.079s
+OK
+exit 0
+== rag04
+Ran 21 tests in 42.733s
+OK
+exit 0
+== rag05
+Ran 91 tests in 182.659s
+OK
+exit 0
+== rag06
+Ran 111 tests in 129.013s
+OK
+exit 0
+== skills
+=== reproduction scripts (F1–F3, follow-up G1–G3) ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+not reproduced  G1 publication writes into an unrelated directory
+not reproduced  G2 publication overwrites an unrelated file
+not reproduced  G3 redirected registry is followed or reported healthy
+=== SKILLS-04-FIX regression suite ===
+Ran 50 tests in 62.361s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 11.453s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 18.043s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 20.438s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 1.037s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+exit 0
+== smoke
+ALL CHECKS PASSED
+All installed packages are compatible
+exit 0
+
+# PRACE job array 3407 (CPU partition), exact-commit tree, stamp e8a51cb…
+=== task 0 on <compute-node> — stamp e8a51cb483bee03ab19640af456b415ca0b04ae2 ===
+=== reproduction scripts (F1–F3, follow-up G1–G3) ===
+not reproduced  F1 draft metadata in discovery
+not reproduced  F2a unpublish deletes the source
+not reproduced  F2b publish writes outside the bundle
+not reproduced  F3 modified content served under the approved revision
+not reproduced  G1 publication writes into an unrelated directory
+not reproduced  G2 publication overwrites an unrelated file
+not reproduced  G3 redirected registry is followed or reported healthy
+=== SKILLS-04-FIX regression suite ===
+Ran 50 tests in 58.099s
+OK
+=== complete accumulated Skills chain ===
+=== SKILLS-04 suite ===
+Ran 7 tests in 20.859s
+OK
+=== complete accumulated Skills chain (SKILLS-03 → SKILLS-02 → SKILLS-01) ===
+=== SKILLS-03 suite ===
+Ran 19 tests in 18.936s
+OK
+=== SKILLS-02 regression suite ===
+Ran 47 tests in 21.287s
+OK
+=== SKILLS-01 regression suite ===
+Ran 59 tests in 2.401s
+OK
+=== RAG-01 environment smoke / dependency consistency (both entry points) ===
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 0 exit status: 0 ===
+=== task 1 on <compute-node> — stamp e8a51cb483bee03ab19640af456b415ca0b04ae2 ===
+=== rag06 suite ===
+Ran 111 tests in 315.778s
+OK
+=== task 1 exit status: 0 ===
+=== task 2 on <compute-node> — stamp e8a51cb483bee03ab19640af456b415ca0b04ae2 ===
+=== rag05 suite ===
+Ran 91 tests in 434.659s
+OK
+=== task 2 exit status: 0 ===
+=== task 3 on <compute-node> — stamp e8a51cb483bee03ab19640af456b415ca0b04ae2 ===
+=== rag04 suite ===
+Ran 21 tests in 108.501s
+OK
+=== task 3 exit status: 0 ===
+=== task 4 on <compute-node> — stamp e8a51cb483bee03ab19640af456b415ca0b04ae2 ===
+=== rag03 suite ===
+Ran 37 tests in 352.948s
+OK
+=== task 4 exit status: 0 ===
+=== task 5 on <compute-node> — stamp e8a51cb483bee03ab19640af456b415ca0b04ae2 ===
+=== rag02 suite ===
+Ran 38 tests in 133.183s
+OK
+ALL CHECKS PASSED
+All installed packages are compatible
+=== task 5 exit status: 0 ===
+JobID             State ExitCode    Elapsed 
+------------ ---------- -------- ---------- 
+3407_0        COMPLETED      0:0   00:02:13 
+3407_1        COMPLETED      0:0   00:05:25 
+3407_2        COMPLETED      0:0   00:07:23 
+3407_3        COMPLETED      0:0   00:01:56 
+3407_4        COMPLETED      0:0   00:06:01 
+3407_5        COMPLETED      0:0   00:02:23 

@@ -169,7 +169,8 @@ class ReproducibilityTests(unittest.TestCase):
         self.assertEqual(scripts["haai-rag"], "haai_rag.cli:main")
         self.assertEqual(scripts["haai-skills"], "haai_skills.cli:main")
         packages = data["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]
-        self.assertEqual(sorted(packages), ["src/haai_rag", "src/haai_skills"])
+        # haai_tools joined the shared project additively (TOOLS-01).
+        self.assertEqual(sorted(packages), ["src/haai_rag", "src/haai_skills", "src/haai_tools"])
         self.assertEqual(data["project"]["requires-python"], ">=3.12")
 
     def test_lockfile_resolves_the_declared_project_without_a_second_distribution(self):

@@ -417,3 +417,63 @@ implementation/src/haai_rag/
 ### Excluded from version control
 
 `implementation/.gitignore` covers `.venv/`, `__pycache__/` and `*.pyc`. uv's interpreter installs and caches live outside the repository (`~/.local/share/uv`, `~/.cache/uv`, `~/.cache/chroma`) and are never committed. Generated databases, manifests, model weights and caches are never committed. Sanitized verification evidence is kept under `testing/rag0*/evidence/`.
+
+## haai-tools — Software Tools Library package (PoC 1)
+
+`implementation/src/haai_tools/` holds the Software Tools Library core and the `haai-tools` CLI ([TOOLS-DESIGN.md](../planning/design/TOOLS-DESIGN.md)). It ships in the same uv project and locked environment as `haai-rag` and `haai-skills` (additive packaging, unchanged `uv.lock`) and never imports either of them. Argument schemas are evaluated with `jsonschema`, which the pinned MCP SDK already requires.
+
+### Bundle and package contract
+
+```text
+my-cluster-tools/
+  config.yaml             # optional; every setting has a default
+  tools/                  # editable packages, one directory per tool (an empty directory is valid)
+    calculate-sum/
+      tool.yaml           # required manifest
+      tool.py             # declared entrypoint
+      references/ tests/  # optional; never run by the library
+  published/  registry.json  CATALOG.md  .haai-tools/   # generated state, never edit or commit
+```
+
+```yaml
+# tool.yaml — unknown fields, duplicate keys, anchors and aliases are rejected
+name: calculate_sum          # the directory name with '_' instead of '-'
+description: Calculate the sum of two numeric inputs.
+runtime: python              # python (.py) | bash (.sh, .bash) | native (ELF, owner-executable)
+entrypoint: tool.py          # package-relative regular file
+input_schema:
+  type: object
+  properties:
+    a: {type: number}
+    b: {type: number}
+  required: [a, b]
+  additionalProperties: false
+timeout_seconds: 5           # optional; at most execution.max_timeout_seconds
+```
+
+- **Identity:** directory names are 1–64 lowercase letters, digits and single hyphens, starting with a letter. The mapping to the MCP name is one-to-one, so valid packages cannot collide.
+- **Input schema:** a closed subset of JSON Schema 2020-12. Every node declares one `type` (`object`, `array`, `string`, `integer`, `number`, `boolean`); every object declares `additionalProperties: false`; arrays declare `items`. Supported constraints: `properties`, `required`, `enum`, `minLength`/`maxLength`, `minItems`/`maxItems`, `minimum`/`maximum`, `exclusiveMinimum`/`exclusiveMaximum`, plus `title`/`description`. Anything else (`$ref`, `pattern`, `format`, `default`, `anyOf`, …) is an error. Bounds: 16 KiB, 6 levels, 200 nodes. As in JSON Schema, `2.0` is a valid `integer`.
+- **Package safety:** no symlinks, special files, hidden entries, setuid/setgid files or Python bytecode; at most `limits.max_package_files` entries and `limits.max_package_bytes` bytes.
+- **Content identity:** SHA-256 over every relative path, owner-execute bit, size and content. Timestamps, ownership and read/write permissions are not part of it.
+
+`haai-tools validate --bundle DIR [NAME] [--json]` checks one or all packages. It only reads: it never runs, imports or compiles package code, and does not check dependencies. Exit codes: 0 success, 1 invalid package or operational failure, 2 invalid configuration or usage.
+
+### Configuration
+
+| Key | Default | Allowed |
+| --- | --- | --- |
+| `name` | bundle directory name | 1–64 letters, digits, spaces, `._-` |
+| `library.source` / `published` / `registry` / `catalogue` | `tools` / `published` / `registry.json` / `CATALOG.md` | inside the bundle, no symlinks, no overlap |
+| `server.host` / `port` / `endpoint` | `127.0.0.1` / `8012` / `/mcp` | loopback only |
+| `execution.default_timeout_seconds` / `max_timeout_seconds` | 5 / 10 | 0.1–300 |
+| `execution.max_concurrent_executions` | 2 | 1–32 |
+| `execution.max_calls_per_minute` | 30 | 1–6000 |
+| `execution.max_input_bytes` / `max_output_bytes` | 65536 / 65536 | up to 1 MiB / 8 MiB |
+| `execution.cleanup_grace_seconds` | 2 | 0.1–30 |
+| `execution.pass_environment` | `[]` | names of service variables handed to tools |
+| `limits.max_packages` / `max_package_files` / `max_package_bytes` | 100 / 200 / 8 MiB | up to 1000 / 5000 / 256 MiB |
+| `limits.lock_wait_seconds` / `drain_wait_seconds` | 10 / 30 | up to 120 / 900 |
+
+### Tests
+
+`bash testing/tools01/run_tests.sh` runs the TOOLS-01 suite with the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks.
