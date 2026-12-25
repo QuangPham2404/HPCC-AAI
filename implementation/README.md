@@ -528,6 +528,19 @@ async with Executor(load_config(bundle)) as executor:
 
 **Cleanup.** At timeout, cancellation or shutdown, all processes of the call get SIGTERM, then SIGKILL after `cleanup_grace_seconds`. Processes are found through their session and the marker variable. A call is finished only when none exists and its output pipes are closed. Otherwise its slot, record and snapshot stay reserved, and the next use of the tool checks again. After a service crash, surviving processes keep the tool closed until they end, or until `refresh`, `unpublish` or a call finds their deadline expired and stops them. A process that leaves its session, clears its environment *and* closes its pipes cannot be detected; reviewed tools must not do that.
 
+### MCP service
+
+`haai-tools serve --bundle DIR` runs one library's service in the foreground at `server.host:port/endpoint` (loopback only, default `http://127.0.0.1:8012/mcp`). There are no host or port options; change `config.yaml` and restart. Remote users connect through SSH port forwarding.
+
+- **Discovery:** `tools/list` returns every published, verified tool under its own name with its approved description and input schema. Publishing and withdrawing take effect at the next request, without a restart. If the registry is unreadable, listing fails instead of returning an empty list.
+- **Calls:** `tools/call` always checks the current state, so a name remembered by a client after withdrawal is refused.
+- **Result:** `structuredContent` (and the same JSON as text) is `{"tool", "revision", "result"}`. A failure has `isError: true` and `{"error": {"code", "message", ...}}` with the codes above.
+- **Not offered:** search, execute or administration tools, resources, prompts, or files.
+- **Stopping:** Ctrl-C, SIGTERM or SIGHUP refuse new calls, stop running tools within the cleanup bound and exit 0. Exit 1 means that a tool's processes are not verifiably gone; that tool stays closed.
+- **`status`** performs a real MCP handshake and reports `running` only when the process holding the service lock is the one that answers. Other states: `stopped`, `unresponsive` (lock held, no answer), `conflict` (another program answers), `elsewhere` (running on another host).
+
+The service has no authentication; it relies on loopback and SSH. Every tool runs with the service account's permissions, not the researcher's.
+
 ### Tests
 
-`bash testing/tools03/run_tests.sh` runs the accumulated Tools suites concurrently, then the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks; `testing/tools02/prace-crosshost.sh` checks coordination between two hosts on NFS.
+`bash testing/tools04/run_tests.sh` runs the accumulated Tools suites concurrently, then the environment smoke and dependency check. Set `HAAI_PYTHON` to use an isolated environment. `testing/tools_common/prace-suites.sh` runs the Tools, Skills and RAG chains as bounded Slurm array tasks; `testing/tools02/prace-crosshost.sh` checks coordination between two hosts on NFS. `testing/tools04/ssh_demo.py` demonstrates two services on the login pod through SSH forwarding with the official SDK client.

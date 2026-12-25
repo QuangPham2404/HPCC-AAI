@@ -51,6 +51,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     status = add("status", _handle_status, "report publication, integrity and coordination state (read-only)")
     status.add_argument("--json", action="store_true", help="print the structured report as JSON")
+    add("serve", _handle_serve, "run the MCP service of this library in the foreground; stop with Ctrl-C")
     return parser
 
 
@@ -132,14 +133,17 @@ def _handle_unpublish(args) -> int:
 def _handle_status(args) -> int:
     from .catalogue import describe_problems
     from .library import Library
+    from .server import observe_service
 
     library = Library(args.bundle)
     config, view = library.config, library.status()
+    service = observe_service(config)
     if args.json:
-        print(json.dumps(view.to_dict(), indent=2))
+        print(json.dumps({**view.to_dict(), "service": service}, indent=2))
         return 0 if view.healthy else 1
     print(f"library {config.name} ({config.bundle_dir})")
     print(f"  config     : {config.config_path or 'defaults (no config.yaml)'}")
+    print(f"  service    : {service['state']} — {service['detail']}")
     updated = view.registry.updated_at if view.registry else None
     print(f"  registry   : {'INVALID' if view.registry_error else f'updated {updated}' if updated else 'none yet; run refresh'}")
     print("  " + "\n  ".join(f"{key.replace('_', ' '):<22}: {value}" for key, value in view.counts().items()))
@@ -158,6 +162,14 @@ def _handle_status(args) -> int:
         print(f"  PROBLEM  {line}")
     print(f"  result     : {'ok' if view.healthy else 'ATTENTION REQUIRED — see above'}")
     return 0 if view.healthy else 1
+
+
+def _handle_serve(args) -> int:
+    from .config import load_config
+    from .server import serve
+
+    serve(load_config(args.bundle))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

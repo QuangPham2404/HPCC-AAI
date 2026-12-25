@@ -153,6 +153,12 @@ class Executor:
         for call in self._calls.values():
             call.abort()
 
+    async def wait_idle(self) -> None:
+        """Wait until every accepted call has ended."""
+
+        if self._calls:
+            await asyncio.wait(set(self._calls))
+
     async def close(self) -> list[str]:
         """Stop within bounded time. Returns the packages whose cleanup could
         not be verified; their records stay and keep those tools closed."""
@@ -162,8 +168,7 @@ class Executor:
             return self.unsettled
         guard, self._guard = self._guard, None
         try:
-            if self._calls:
-                await asyncio.wait(set(self._calls))
+            await self.wait_idle()
             await self._settle_all()
         finally:
             await self._thread(guard.__exit__, None, None, None)
