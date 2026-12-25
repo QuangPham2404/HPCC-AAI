@@ -11,7 +11,7 @@
 - [SKILLS-DESIGN.md](../planning/design/SKILLS-DESIGN.md) — D2–D5, especially §§5.1, 6.1–6.3, 7.2, 8.1 and AC3–AC8/AC9.
 - [SKILLS-02](SKILLS-02.md), [SKILLS-03](SKILLS-03.md), [SKILLS-04](SKILLS-04.md) and their evidence.
 - `implementation/src/haai_skills/` — particularly maintenance.py, registry.py, retrieval.py, catalogue.py, validation.py, search.py, serve.py and locking.py.
-- [AGENTS.md](../AGENTS.md), [DEVELOPMENT-WORKFLOW.md](../workflow/DEVELOPMENT-WORKFLOW.md), [PROGRESS.md](../PROGRESS.md), [Skills usage guide](../docs/SKILLS-USAGE-GUIDE.md).
+- [AGENTS.md](../AGENTS.md), [DEVELOPMENT-WORKFLOW.md](../workflow/DEVELOPMENT-WORKFLOW.md), [PROGRESS.md](../PROGRESS.md), [Skills Administrator Guide](../docs/SKILLS-ADMIN-GUIDE.md).
 
 ### Execution rules
 
@@ -86,7 +86,7 @@ Mark Complete (agent-verified) only if all criteria pass. Do not mark the Skills
   - `maintenance.py`: preflight checks before any write; deletion only of policy-checked snapshots, strictly named staging directories and unreferenced snapshots whose content matches their name; everything else is reported. Replacing a corrupt snapshot is rolled back on failure. The catalogue is now generated after retirement, so it no longer lists content that is about to be removed.
   - `retrieval.py`, `catalogue.py`, `cli.py`, `serve.py`, `validation.py`, `locking.py`: use of the policy, corrupt/unsafe reporting, bounded package digest, no-follow lock file. The four MCP tools, CLI commands and exit codes are unchanged; `status --json` gains `corrupt_snapshots` and `unsafe_entries`.
   - One existing test changed: `test_binary_and_symlink_targets_are_refused` (SKILLS-02) planted files inside a published snapshot and expected per-file handling. It now publishes the binary file properly; both refusals are still asserted.
-- **Migration and recovery:** no registry format change and no migration step. Contaminated metadata is never served and the next `refresh` replaces it from the approved snapshot (checked with a bundle written by the reviewed code). Missing/corrupt snapshot: `publish` or `unpublish` the skill. Unsafe state: all operations on it, and `refresh`, are refused until an administrator inspects it. Procedures: [usage guide §2.5](../docs/SKILLS-USAGE-GUIDE.md).
+- **Migration and recovery:** no registry format change and no migration step. Contaminated metadata is never served and the next `refresh` replaces it from the approved snapshot (checked with a bundle written by the reviewed code). Missing/corrupt snapshot: `publish` or `unpublish` the skill. Unsafe state: all operations on it, and `refresh`, are refused until an administrator inspects it. Procedures: [Skills Administrator Guide §6](../docs/SKILLS-ADMIN-GUIDE.md#6-troubleshooting-and-recovery).
 - **Fail-before / pass-after:** `testing/skills04_fix/reproduce.py` reproduced 4/4 review cases before and 0/4 after. Regression suite on unpatched code: 57 failures and 10 errors including subtests, over 34 tests; after the patches 35/35 (one test added during F3). Each patch was tested with the SKILLS-02/03 suites before the next. Commits: F1 `5662ea3`, F2 and F3 in the two following `fix(skills)` commits.
 - **Verification:** tested commit `c2dc4b7723d1b16affc85727020d27d546d1283b` (pushed, GitHub SHA verified, `git archive` sync, manifest OK, remote stamp identical). The later handover commit is documentation/evidence only.
 
@@ -114,7 +114,7 @@ Mark Complete (agent-verified) only if all criteria pass. Do not mark the Skills
 | FIX-6 | PASS | This report, evidence directory, `PROGRESS.md` |
 
 - **Remaining work and limitations:** no blockers. Coordination is cooperative: checks detect uncoordinated edits, but are not a sandbox against another process changing files at the same moment. Lowering the package limits below the size of a published snapshot makes it unverifiable, so it is reported as corrupt.
-- **Handover:** ready for project-lead review and hands-on acceptance (usage guide §6). No Software Tools or deployment work was started.
+- **Handover:** ready for project-lead review and hands-on acceptance ([Skills Administrator Guide §8](../docs/SKILLS-ADMIN-GUIDE.md#8-hands-on-acceptance-checklist-project-lead)). No Software Tools or deployment work was started.
 - **Project-lead acceptance:** Pending.
 
 ### Follow-up: symlinked generated state (second project-lead review)

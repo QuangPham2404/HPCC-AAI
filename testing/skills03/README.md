@@ -58,7 +58,7 @@ Stop the tunnel and the service when done (`Ctrl-C` / `kill` of the task-owned p
 
 ## Client registration examples (instructions; adapt names and ports)
 
-The examples below register the forwarded endpoint in common agent clients. They follow the registration patterns verified for the RAG service in `docs/RESEARCHER-GUIDE.md`; for the Skills Library the automated protocol evidence is the SDK smoke client above — harness-level behaviour (which client auto-loads which tools, how it presents them to the model) is verified separately during acceptance.
+The examples below register the forwarded endpoint in common agent clients. They follow the registration patterns verified for the RAG service in `docs/RAG-RESEARCHER-GUIDE.md`; for the Skills Library the automated protocol evidence is the SDK smoke client above — harness-level behaviour (which client auto-loads which tools, how it presents them to the model) is verified separately during acceptance.
 
 OpenCode (`~/.config/opencode/opencode.json` or project `.opencode.json`):
 
