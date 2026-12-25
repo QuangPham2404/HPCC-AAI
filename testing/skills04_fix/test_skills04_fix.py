@@ -35,7 +35,7 @@ from skills_common.fixtures import PYTHON, make_bundle, make_skill, run_cli  # n
 
 from haai_skills import maintenance  # noqa: E402
 from haai_skills.config import load_config  # noqa: E402
-from haai_skills.errors import HaaiSkillsError, InvalidRequestError, LockError, RetrievalError  # noqa: E402
+from haai_skills.errors import HaaiSkillsError, InvalidRequestError, LockError, RetrievalError, StateError  # noqa: E402
 from haai_skills.library import Library  # noqa: E402
 from haai_skills.locking import lock_is_free  # noqa: E402
 from haai_skills.search import search_published  # noqa: E402
@@ -215,8 +215,8 @@ class PublishedMetadataTests(FixTestCase):
         self.assertEqual(entry["metadata"], {"name": NAME, "description": DESC_A})
 
 
-class LiveClientTests(FixTestCase):
-    """F1–F3 through the real MCP service and the official SDK client."""
+class LiveServiceCase(FixTestCase):
+    """One real MCP service per test, observed with the official SDK client."""
 
     def setUp(self):
         super().setUp()
@@ -279,6 +279,10 @@ class LiveClientTests(FixTestCase):
                     }
 
         return anyio.run(_run)
+
+
+class LiveClientTests(LiveServiceCase):
+    """F1–F3 through the real MCP service and the official SDK client."""
 
     def test_live_discovery_stays_on_the_published_revision(self):
         self.skill(NAME, DESC_B)
@@ -607,7 +611,9 @@ class CustomLayoutTests(FixTestCase):
             with self.assertRaises(HaaiSkillsError):
                 operation()
         self.assertEqual(tree_state(self.outside), before)
-        self.assertNotIn(NAME, self.listed())
+        # The registry itself is below the link, so nothing can be listed.
+        with self.assertRaises(StateError):
+            self.listed()
 
 
 class SnapshotIntegrityTests(FixTestCase):

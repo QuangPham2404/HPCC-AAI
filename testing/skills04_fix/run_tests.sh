@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# SKILLS-04-FIX verification: the F1–F3 reproduction script (must report "not
+# SKILLS-04-FIX verification: the F1–F3 and G1–G3 reproduction scripts (must report "not
 # reproduced"), the regression suite and then the complete accumulated Skills
 # chain (SKILLS-04 → SKILLS-01 + environment smoke). The RAG regression chain
 # is added by prace-job.sh. HAAI_PYTHON selects another environment.
@@ -16,8 +16,9 @@ if [ ! -x "$VENV_PY" ]; then
     exit 1
 fi
 
-echo "=== F1–F3 reproduction script ==="
+echo "=== reproduction scripts (F1–F3, follow-up G1–G3) ==="
 "$VENV_PY" "$SCRIPT_DIR/reproduce.py"
+"$VENV_PY" "$SCRIPT_DIR/reproduce_followup.py"
 
 echo "=== SKILLS-04-FIX regression suite ==="
 cd "$SCRIPT_DIR"

@@ -26,8 +26,8 @@ from .config import Config
 from .errors import InvalidRequestError, RetrievalError, StateError
 from .frontmatter import SKILL_FILENAME, SkillMetadata, parse_skill_markdown, validate_metadata
 from .locking import read_lock
-from .registry import Registry, SkillState, load_registry
-from .snapshot import MISSING, UNSAFE, SnapshotCheck, inspect_snapshot, matches_digest
+from .registry import Registry, SkillState
+from .snapshot import MISSING, UNSAFE, SnapshotCheck, inspect_snapshot, matches_digest, read_registry
 
 MAX_PATH_CHARS = 1024
 MAINTAINER_TESTS_DIR = "tests"
@@ -101,7 +101,7 @@ class SkillFile:
 
 
 def _load_checked_registry(config: Config) -> Registry:
-    registry = load_registry(config.registry_path)
+    registry = read_registry(config)
     if registry is None:
         raise StateError("the library has no publication registry; nothing is published")
     return registry

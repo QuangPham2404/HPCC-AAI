@@ -40,6 +40,8 @@ _POLL_INTERVAL = 0.05
 
 
 def _open_lock_file(path: Path) -> int:
+    if path.parent.is_symlink():
+        raise LockError("the bundle directory was replaced by a symlink; restore it or restart with the new location")
     try:
         fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o644)
     except OSError as exc:

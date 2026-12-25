@@ -29,9 +29,8 @@ from typing import Any
 from .config import Config, load_config
 from .errors import HaaiSkillsError, InvalidRequestError, LockError
 from .locking import read_lock
-from .registry import load_registry
 from .service import SkillsService
-from .snapshot import inspect_snapshot
+from .snapshot import inspect_snapshot, read_registry
 
 SERVICE_NAME_PREFIX = "haai-skills"
 TOOL_NAMES = ("list_skills", "search_skills", "get_skill", "get_skill_file")
@@ -139,13 +138,13 @@ def validate_serving_state(config: Config) -> dict[str, Any]:
     snapshot check is advisory (every call verifies again), so a maintenance
     operation in progress does not prevent startup."""
 
-    registry = load_registry(config.registry_path)
+    registry = read_registry(config)
     if registry is None:
         return {"published": 0, "registry": "absent (nothing published yet)"}
     missing: list[str] = []
     try:
         with read_lock(config):
-            registry = load_registry(config.registry_path) or registry
+            registry = read_registry(config) or registry
             missing = [entry.name for entry in registry.published if not inspect_snapshot(config, entry).ok]
     except LockError:
         pass

@@ -271,7 +271,7 @@ def _handle_status(args) -> int:
         f"{counts['unsafe_entries']} unsafe published entries, "
         f"{counts['orphan_staging']} orphaned staging directories, "
         f"{counts['orphan_snapshots']} orphaned snapshots, "
-        f"{len(observation.unexpected_entries or [])} unexpected published entries"
+        f"{len(observation.unexpected_entries or [])} unexpected entries"
     )
     for name in observation.missing_snapshots or []:
         print(f"    missing snapshot: {name}")

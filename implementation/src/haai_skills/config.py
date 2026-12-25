@@ -15,12 +15,18 @@ Path safety is enforced at configuration load time, before any operation:
 every configured library path must resolve inside its own bundle, and the
 editable source, the published snapshots, the registry and the catalogue
 must never overlap, so maintenance can only ever touch this instance's own
-state.
+state. The generated locations must additionally be reached without any
+symlink inside the bundle: they are checked component by component before
+anything resolves (and thereby conceals) a link, and
+:func:`state_path_problem` repeats the check at every use, because a running
+service keeps its configuration.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -174,6 +180,59 @@ def _relative_path(value: Any, key: str, bundle_dir: Path) -> Path:
     return path
 
 
+def state_path_problem(bundle_dir: Path, path: Path, *, file: bool = False) -> str | None:
+    """Check every existing component from the bundle root to the generated
+    ``path``: real directories only, with a regular file at the end if
+    ``file``. Returns a description without host paths, or None. A missing
+    tail is not a problem."""
+
+    parts = path.relative_to(bundle_dir).parts
+    current = bundle_dir
+    for index in range(len(parts) + 1):
+        if index:
+            current = current / parts[index - 1]
+        label = current.relative_to(bundle_dir).as_posix() if index else "the bundle directory"
+        try:
+            mode = current.lstat().st_mode
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            return f"{label} cannot be inspected ({exc.strerror})"
+        if stat.S_ISLNK(mode):
+            return f"{label} is a symlink"
+        if file and index == len(parts):
+            if not stat.S_ISREG(mode):
+                return f"{label} is not a regular file"
+        elif not stat.S_ISDIR(mode):
+            return f"{label} is not a directory"
+    return None
+
+
+def _canonical_state_path(path: Path, key: str, bundle_dir: Path) -> Path:
+    """Resolve ``path`` step by step, refusing symlinks inside the bundle.
+    Links outside it are only another spelling of the bundle's own location
+    and are followed, unless they lead past the bundle root."""
+
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
+        if part == "..":
+            current = current.parent
+            continue
+        current = current / part
+        if not current.is_symlink():
+            continue
+        target = Path(os.path.realpath(current))
+        if current.is_relative_to(bundle_dir) or (target != bundle_dir and target.is_relative_to(bundle_dir)):
+            where = "" if target.is_relative_to(bundle_dir) else ", which is outside the bundle"
+            raise ConfigError(
+                f"{key}: {current} is a symlink to {target}{where}; generated state must be reached "
+                f"without symlinks. Nothing was changed — inspect the link, then remove it or configure "
+                f"the real location"
+            )
+        current = target
+    return current
+
+
 def _port(value: Any, key: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise ConfigError(f"'{key}' must be an integer, got {value!r}")
@@ -305,12 +364,13 @@ def load_config(bundle_dir: str | Path) -> Config:
     library = _section(data, "library")
     _reject_unknown(library, _LIBRARY_KEYS, "'library'")
     source_dir = _relative_path(library.get("source", _DEFAULT_SOURCE_DIRECTORY), "library.source", bundle)
-    published_dir = _relative_path(
-        library.get("published", _DEFAULT_PUBLISHED_DIRECTORY), "library.published", bundle
-    )
-    registry_path = _relative_path(library.get("registry", _DEFAULT_REGISTRY_PATH), "library.registry", bundle)
-    catalogue_path = _relative_path(
-        library.get("catalogue", _DEFAULT_CATALOGUE_PATH), "library.catalogue", bundle
+    published_dir, registry_path, catalogue_path = (
+        _canonical_state_path(_relative_path(library.get(key, default), f"library.{key}", bundle), f"library.{key}", bundle)
+        for key, default in (
+            ("published", _DEFAULT_PUBLISHED_DIRECTORY),
+            ("registry", _DEFAULT_REGISTRY_PATH),
+            ("catalogue", _DEFAULT_CATALOGUE_PATH),
+        )
     )
 
     server = _section(data, "server")
@@ -365,11 +425,6 @@ def load_config(bundle_dir: str | Path) -> Config:
     _validate_layout(
         bundle, config_path, config.lock_path, source_dir, published_dir, registry_path, catalogue_path
     )
-    resolved = dataclasses.replace(
-        config,
-        source_dir=source_dir.resolve(),
-        published_dir=published_dir.resolve(),
-        registry_path=registry_path.resolve(),
-        catalogue_path=catalogue_path.resolve(),
-    )
-    return resolved
+    # The generated locations are already canonical; resolving them again could
+    # only conceal a link created in the meantime.
+    return dataclasses.replace(config, source_dir=source_dir.resolve())

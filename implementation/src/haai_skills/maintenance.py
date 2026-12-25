@@ -52,7 +52,6 @@ from .registry import (
     UNPUBLISHED,
     Registry,
     SkillState,
-    load_registry,
     utc_now,
     write_registry,
 )
@@ -66,6 +65,7 @@ from .snapshot import (
     is_owned_snapshot,
     is_staging_name,
     path_problem,
+    read_registry,
     require_name,
     require_safe_layout,
     require_safe_path,
@@ -204,11 +204,13 @@ def observe_unlocked(config: Config) -> Observation:
     registry: Registry | None = None
     registry_error: str | None = None
     try:
-        registry = load_registry(config.registry_path)
+        registry = read_registry(config)
     except StateError as exc:
         registry_error = str(exc)
     checks = {entry.name: inspect_snapshot(config, entry) for entry in (registry.published if registry else [])}
     staging, orphans, unexpected = _list_published_tree(config, registry, checks)
+    if path_problem(config, config.catalogue_path, file=True):
+        unexpected.append(bundle_relative(config, config.catalogue_path))
     return Observation(
         scan=scan,
         registry=registry,
@@ -406,7 +408,7 @@ def publish(config: Config, name: str) -> PublishReport:
     require_name(name)
     with maintenance_lock(config, operation=f"publish {name}"):
         require_safe_layout(config)
-        registry = load_registry(config.registry_path)
+        registry = read_registry(config)
         active = _require_safe_entry(config, registry, name)
         if registry is None:
             registry = Registry()
@@ -515,7 +517,7 @@ def unpublish(config: Config, name: str) -> UnpublishReport:
     require_name(name)
     with maintenance_lock(config, operation=f"unpublish {name}"):
         require_safe_layout(config)
-        registry = load_registry(config.registry_path)
+        registry = read_registry(config)
         active = _require_safe_entry(config, registry, name)
         entry = registry.get(name) if registry else None
         report = UnpublishReport(name=name, changed=False)

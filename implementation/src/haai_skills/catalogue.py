@@ -244,7 +244,7 @@ def render_catalogue(observation: Observation, config, generated_at: str) -> str
     for path in observation.orphan_snapshots or []:
         issues.append(f"- leftover: snapshot directory `{path}` is not referenced by the registry (`haai-skills refresh` retires it)")
     for path in observation.unexpected_entries or []:
-        issues.append(f"- unexpected or ambiguous entry in the published tree: `{path}` (never removed automatically; inspect it manually)")
+        issues.append(f"- unexpected or ambiguous entry in the generated state: `{path}` (never removed automatically; inspect it manually)")
     if issues:
         any_diagnostic = True
         lines.extend(["### Library state", ""] + issues + [""])

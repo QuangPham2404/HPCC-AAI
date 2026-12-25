@@ -13,7 +13,10 @@ and each mutating operation — therefore obtains the active snapshot through
   on the way to the snapshot. Nothing may be read, written or deleted there.
 
 The only valid location of a revision is ``<published>/<name>/<revision>``
-below the *configured* published directory, reached without any symlink.
+below the *configured* published directory, reached without any symlink. The
+registry and the catalogue follow the same path rule: every registry read goes
+through :func:`read_registry` and every mutation starts with
+:func:`require_safe_layout`.
 Details never contain registry-supplied paths, so they are safe to show to
 remote clients. Verification hashes the complete package on every use and is
 deliberately not cached: file timestamps cannot prove that content is
@@ -26,11 +29,10 @@ import hashlib
 import os
 import re
 import secrets
-import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .config import Config
+from .config import Config, state_path_problem
 from .errors import PublicationError, StateError, ValidationError
 from .frontmatter import (
     NAME_MAX_CHARS,
@@ -40,7 +42,7 @@ from .frontmatter import (
     parse_skill_markdown,
     validate_metadata,
 )
-from .registry import SkillState
+from .registry import Registry, SkillState, load_registry
 from .validation import package_digest
 
 OK = "ok"
@@ -101,40 +103,33 @@ def is_staging_name(name: str) -> bool:
     return _STAGING_NAME.fullmatch(name) is not None
 
 
-def path_problem(config: Config, path: Path) -> str | None:
-    """Check every existing component from the bundle root to ``path``: each
-    must be a real directory. Configuration paths are resolved only once, so
-    this is repeated at every use. A missing tail is not a problem."""
+def path_problem(config: Config, path: Path, *, file: bool = False) -> str | None:
+    """The configuration-time check, repeated at every use of a location."""
 
-    current = config.bundle_dir
-    for part in path.relative_to(current).parts:
-        current = current / part
-        try:
-            mode = current.lstat().st_mode
-        except FileNotFoundError:
-            return None
-        except OSError as exc:
-            return f"{bundle_relative(config, current)} cannot be inspected ({exc.strerror})"
-        if stat.S_ISLNK(mode):
-            return f"{bundle_relative(config, current)} is a symlink"
-        if not stat.S_ISDIR(mode):
-            return f"{bundle_relative(config, current)} is not a directory"
-    return None
+    return state_path_problem(config.bundle_dir, path, file=file)
 
 
-def require_safe_path(config: Config, path: Path) -> None:
-    problem = path_problem(config, path)
+def require_safe_path(config: Config, path: Path, *, file: bool = False) -> None:
+    problem = path_problem(config, path, file=file)
     if problem:
         raise StateError(
-            f"unsafe published state: {problem}; nothing was changed there — inspect it manually"
+            f"unsafe library state: {problem}; nothing was changed there — inspect it manually"
         )
 
 
 def require_safe_layout(config: Config) -> None:
     """Refuse a mutation while any generated location is redirected."""
 
-    for directory in (config.published_dir, config.registry_path.parent, config.catalogue_path.parent):
-        require_safe_path(config, directory)
+    require_safe_path(config, config.published_dir)
+    require_safe_path(config, config.registry_path, file=True)
+    require_safe_path(config, config.catalogue_path, file=True)
+
+
+def read_registry(config: Config) -> Registry | None:
+    """Load the instance's registry, never through a redirected path."""
+
+    require_safe_path(config, config.registry_path, file=True)
+    return load_registry(config.registry_path)
 
 
 def inspect_snapshot(config: Config, entry: SkillState) -> SnapshotCheck:
