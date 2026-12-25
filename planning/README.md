@@ -7,7 +7,7 @@ Investigation and design work performed before and during implementation (PLAN.m
 | Item | Purpose |
 | --- | --- |
 | [`investigation/`](investigation/) | Reference investigation findings: how existing systems (AMD HPC Assistant, AskALCF) implement RAG, skills, tools and deployment. One document per investigation topic. |
-| *(future)* | Architecture and design decisions, task specifications and other planning artifacts, established per PLAN.md Stage 2–3. Kept lightweight per the planning rules in PLAN.md. |
+| [`design/`](design/) | Approved component design specifications, including [RAG](design/RAG-DESIGN.md), [Skills Library](design/SKILLS-DESIGN.md) and [Software Tools](design/TOOLS-DESIGN.md). |
 
 ### Investigation documents
 
